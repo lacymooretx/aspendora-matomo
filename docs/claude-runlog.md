@@ -463,3 +463,23 @@ migration is its own verified change — see `docs/tag-manager.md`.
 - Cron: /etc/cron.d/aspendora-site-audit, Mon 11:15 UTC (06:15 CDT), log /var/log/aspendora-site-audit.log. The VM is UTC; CRON_TZ was removed.
 - UI rendering could not be checked headlessly: Matomo refuses super-user tokens for widget/controller rendering. Data is verified via the API, and widgets are registered (API.getWidgetMetadata). Lacy to glance at Behaviour › Site Audit.
 - Note: these docs commits also include the 2026-09-27 GHL-removal notes that were uncommitted from an earlier session.
+
+## 2026-10-15 — Business-card QR link + scan goal
+
+- **Goal:** trackable QR link for business cards pointing at the free scan; measure scan → lead conversions.
+- **Done:**
+  - Chose `/free-security-check/` over `/discoverycall/` (lower-commitment offer; form still captures email/company).
+  - Built the per-person campaign URL scheme and generated Lacy's QR (SVG and PNG, qrencode, ECC M) in the session scratchpad.
+  - Read the site's scan script and confirmed it fires `trackEvent('Lead form','submit','Free Security Check')` after CRM intake succeeds.
+  - Created Matomo goal idgoal=1 on site 1 (event_name exact "Free Security Check"). Verified with `Goals.getGoals`.
+- **Files:** `docs/campaign-links.md` (new), this runlog.
+- **Not verified end to end:** no live conversion yet. A real test scan would also create a CRM lead.
+- **Next:** generate QR files for other staff when names are provided.
+- **Update (same day):** switched the card URL from `mtm_*` to `utm_*`. The site only forwards `utm_*` to the CRM, so `mtm_*` tags would never have reached the Lead's UTM fields. Regenerated the QR files and updated `docs/campaign-links.md` and Hudu KB 622.
+
+## 2026-10-21 ~12:20 CDT — PHP 8.4.27 security rebuild (CVE-2026-109618/109619)
+- matomo:5-apache was rebuilt with PHP 8.4.27, but it moved to Matomo 5.14.0; 5.12.0-apache is still on 8.4.26.
+- deploy/Dockerfile: new `assets` stage FROM matomo:5.12.0-apache supplies the restored submodule paths (icons, TagManager, log-analytics), so they stay on the fork version. The runtime stays the floating matomo:5-apache, and its 5.14 code is discarded.
+- Deployed: scp the Dockerfile only into /opt/services/aspendora-matomo/src (server source unchanged otherwise); tagged the rollback image aspendora/matomo:pre-php8427-20261021; build; `up -d --force-recreate --renew-anon-volumes matomo-web`.
+- Verified: PHP 8.4.27 (header and CLI), core 5.12.0, 91 plugins activated, 6 tag-manager containers regenerated, / and matomo.js 200, icons 200, hub.php GET 405 (by design). The interim zz-cve ini went away with the recreate.
+- Rollback: `docker tag aspendora/matomo:pre-php8427-20261021 aspendora/matomo:local` then recreate the same way.

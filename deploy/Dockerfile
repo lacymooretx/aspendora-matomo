@@ -16,10 +16,16 @@ RUN composer install --no-dev --optimize-autoloader --no-interaction --ignore-pl
 # never `submodule update --init`ed for a build), so replacing /usr/src/matomo wholesale drops
 # everything the release tarball ships from a submodule. Most visibly plugins/Morpheus/icons —
 # every browser/OS/device/country/plugin icon in the UI, which 404s and renders as a broken
-# image in the visitor log. Keep the upstream tree aside and restore any bundled path our
-# checkout left empty. Base tag and fork base must stay on the same Matomo version (5.12.0).
+# image in the visitor log. Restore any bundled path our checkout left empty from an upstream
+# tree on the SAME Matomo version as the fork base (5.12.0) — the `assets` stage below.
+# The runtime is the floating matomo:5-apache so PHP/Apache security rebuilds land; its own
+# Matomo code (newer than the fork) is discarded. 2026-10-21: 5-apache moved to Matomo 5.14.0
+# with PHP 8.4.27 (CVE-2026-109618/109619) while 5.12.0-apache stayed on 8.4.26.
+FROM matomo:5.12.0-apache AS assets
+
 FROM matomo:5-apache
-RUN mv /usr/src/matomo /usr/src/matomo-upstream
+RUN rm -rf /usr/src/matomo
+COPY --from=assets /usr/src/matomo /usr/src/matomo-upstream
 COPY --from=vendor --chown=www-data:www-data /src /usr/src/matomo
 RUN set -eux; \
     for p in plugins/Morpheus/icons plugins/TagManager misc/log-analytics; do \
