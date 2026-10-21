@@ -483,3 +483,53 @@ migration is its own verified change — see `docs/tag-manager.md`.
 - Deployed: scp the Dockerfile only into /opt/services/aspendora-matomo/src (server source unchanged otherwise); tagged the rollback image aspendora/matomo:pre-php8427-20261021; build; `up -d --force-recreate --renew-anon-volumes matomo-web`.
 - Verified: PHP 8.4.27 (header and CLI), core 5.12.0, 91 plugins activated, 6 tag-manager containers regenerated, / and matomo.js 200, icons 200, hub.php GET 405 (by design). The interim zz-cve ini went away with the recreate.
 - Rollback: `docker tag aspendora/matomo:pre-php8427-20261021 aspendora/matomo:local` then recreate the same way.
+
+## 2026-10-21 ~12:45–13:15 CDT — Upstream 5.12.0 → 5.14.0 merge, proven on isolated staging (NOT deployed)
+Lacy approved the upgrade ("make sure it doesn't break our changes"). Branch `upgrade-5.14.0` (not merged, not pushed).
+
+- [x] **Inventory (5.12.0..aspendora):** 21 `Aspendora*` plugins + vendored `LoginOIDC`; core edits `core/ReportRenderer.php`,
+  `core/ReportRenderer/Pdf.php`, `plugins/ScheduledReports/config/tcpdf_config.php`; root `hub.php`, `bundle.js`; `deploy/*`;
+  theme template overrides (Morpheus `layout.twig`, Login `loginLayout.twig`, ScheduledReports `unsubscribe.twig`,
+  CoreHome `_logo`/`_favicon`/`_htmlEmailHeader`/`_htmlEmailFooter`).
+- [x] **Repo was shallow** (boundary at 5.12.0), so no merge base existed: `git fetch --unshallow upstream 5.x-dev`.
+  5.12.0 is not an ancestor of 5.14.0 (release-branch tags); merge base is e0663ee72c (2026-07-08). Harmless.
+- [x] **Merge:** one conflict, `core/Version.php` → took 5.14.0. Verified the merged tree differs from 5.14.0 in exactly the same
+  non-plugin files as aspendora differed from 5.12.0, with byte-identical hunks for all three core edits. Upstream's changes to
+  ReportRenderer/Pdf are security hardening (basename on output path, nested-request streaming guard, SecurityHeaders, safe-URL
+  check on PDF label links) and don't touch our constants.
+- [x] **Template overrides:** only Morpheus `layout.twig` and Login `loginLayout.twig` changed upstream. Morpheus: new
+  `pageFooter` block; our layout extends it, so nothing to port. Login: core 5.14 redesigned the sign-in page (two-column
+  `.loginLayout`, logo on a light surface, "What's New" column, footer links under the form). Our override was re-based on it,
+  keeping the unqualified `layout.twig` extend, a navy top bar with the white wordmark (it would vanish on the new light
+  surface), logo → index.php, and **dropping the What's New column** (Matomo changelog + matomo.org links on a teal surface).
+  No new core template extends `@Morpheus/layout.twig` by name.
+- [x] **API compatibility:** all 81 `Piwik\…` classes our plugins/hub.php reference still exist; all hooked events still posted;
+  only removed upstream PHP files are two feature flags we don't use. All plugin.json pins are `<6.0.0-b1` — no bumps.
+  `php -l` on 130 files under PHP 8.4.27: clean.
+- [x] **Rebrand regenerated** (`tools/rebrand-translations.php`, php:8.3-cli on docker-apps): 336 → 362 overrides, 26 new keys
+  (AIProviders, compliance/policy strings, `Login_SignInIntro`), none removed or changed.
+- [x] **Dockerfile:** assets stage `FROM matomo:5.14.0-apache` (same digest as today's `5-apache`); comments + deploy/README updated.
+- [x] **Staging on docker-apps** `/opt/staging/matomo-514` (source via `git archive upgrade-5.14.0`), compose project
+  `matomo514stg`: containers `matomo514stg-{db,web,proxy}`, volumes `matomo514stg_*`, network `matomo514stg_internal`
+  (`internal: true` → zero egress, verified: DNS fails, TCP to 1.1.1.1 fails), image `aspendora/matomo:staging-514`, review port
+  127.0.0.1:18514 via a socat sidecar only. DB seeded from a read-only `mariadb-dump --single-transaction` of prod at 18:06 UTC
+  (13:06 CDT). Config = prod copy with DB host/password → staging, trusted hosts → staging, browser archiving off + enforced,
+  `enable_internet_features=0`, `assume_secure_protocol=0`, `[mail]` smtp → 127.0.0.1:9 (undeliverable). No staging API keys.
+- [x] **Gotcha:** first staging build rsync'd with `--exclude node_modules` — but Matomo *tracks* `node_modules/` in git, and the
+  console died on a missing jquery-ui CSS. Rebuilt from `git archive`. Prod's rsync must not exclude node_modules.
+- [x] **Gotcha:** the DB was migrated to 5.14.0 **automatically on container start** (the entrypoint's background
+  `tagmanager:regenerate-released-containers` console call applies pending non-major updates); `core:update --yes` then said
+  "already up to date". In prod the DB backup must be taken BEFORE the recreate.
+- [x] **Verification (staging):** core 5.14.0; 85 plugins activated = prod's list minus MobileMessaging (deactivated only by
+  `enable_internet_features=0`); new core plugin AIProviders not installed/activated on upgrade (stock behaviour, nothing depends
+  on it); login title "Sign in - Aspendora Analytics", 0 visible "Matomo" (prod 5.12 had one leak, now covered), screenshot OK;
+  icons/logo/favicon 200 and byte-identical to prod; vendor.js, bundle.js, both TM containers byte-identical; hub.php GET 405 as
+  prod, unauthenticated POST 403; matomo.js/js/ 200, +41 bytes (upstream tracker change); matomo.php and /js/ hits recorded
+  (log_visit 4517→4519) and visible in Live.getLastVisitsDetails; all 36 read APIs of 18 Aspendora plugins OK; every
+  Aspendora console command runs (exit 1 only from expected "credentials not set" warnings); Insights StatsCollector returns
+  data; TagManager regenerate OK; PDF report: PlusJakartaSans Regular + Bold, US Letter; HTML report branded, 0 "Matomo".
+  No errors in container logs. Temporary staging-only token and test report created/deleted in staging DB only.
+- **Behaviour changes to know:** new sign-in page layout; `url_query_parameter_to_exclude_from_url` now also strips
+  `token_auth, token, gad_source, gad_campaignid, hsa_*` from tracked URLs (utm_*/mtm_* untouched); upstream security headers on
+  data/report responses; AIProviders plugin present but inactive.
+- **Next:** parent session reviews and deploys to prod (backup first). Then tear down staging.
