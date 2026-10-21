@@ -533,3 +533,11 @@ Lacy approved the upgrade ("make sure it doesn't break our changes"). Branch `up
   `token_auth, token, gad_source, gad_campaignid, hsa_*` from tracked URLs (utm_*/mtm_* untouched); upstream security headers on
   data/report responses; AIProviders plugin present but inactive.
 - **Next:** parent session reviews and deploys to prod (backup first). Then tear down staging.
+
+## 2026-10-21 ~13:20 CDT — 5.14.0 deployed to production (Lacy: "upgrade but make sure it doesn't break our changes")
+- Backup first, because updates run on container start: /opt/services/aspendora-matomo/backup-pre-514-202610211814.sql.gz (31 MB, dump complete), config.ini.php.bak-pre-514-202610211814, image aspendora/matomo:pre-514-20261021.
+- Deployed the exact staging-tested image (`docker tag aspendora/matomo:staging-514 aspendora/matomo:local`), then `up -d --force-recreate --renew-anon-volumes matomo-web`.
+- Verified: core 5.14.0, PHP 8.4.27, 86 plugins activated (same as before), `core:update` already up to date, caches cleared, 6 tag-manager containers, login title "Sign in - Aspendora Analytics", / matomo.js vendor.js icons 200, no fatal errors in logs.
+- Branch aspendora fast-forwarded to upgrade-5.14.0; server src/ rsynced (node_modules included).
+- Staging (/opt/staging/matomo-514, project matomo514stg) still up; tear down after review (commands in the entry above).
+- Rollback: stop web, restore the dump, retag pre-514-20261021 as local, recreate (see the entry above).
