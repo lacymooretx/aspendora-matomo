@@ -134,6 +134,7 @@ __webpack_require__.d(__webpack_exports__, "useExternalPluginComponent", functio
 __webpack_require__.d(__webpack_exports__, "DirectiveUtilities", function() { return /* reexport */ directiveUtilities; });
 __webpack_require__.d(__webpack_exports__, "debounce", function() { return /* reexport */ debounce; });
 __webpack_require__.d(__webpack_exports__, "clone", function() { return /* reexport */ clone; });
+__webpack_require__.d(__webpack_exports__, "ucfirst", function() { return /* reexport */ ucfirst; });
 __webpack_require__.d(__webpack_exports__, "VueEntryContainer", function() { return /* reexport */ VueEntryContainer; });
 __webpack_require__.d(__webpack_exports__, "ActivityIndicator", function() { return /* reexport */ ActivityIndicator; });
 __webpack_require__.d(__webpack_exports__, "MatomoLoader", function() { return /* reexport */ MatomoLoader; });
@@ -170,6 +171,7 @@ __webpack_require__.d(__webpack_exports__, "DropdownMenu", function() { return /
 __webpack_require__.d(__webpack_exports__, "FocusAnywhereButHere", function() { return /* reexport */ FocusAnywhereButHere; });
 __webpack_require__.d(__webpack_exports__, "FocusIf", function() { return /* reexport */ FocusIf; });
 __webpack_require__.d(__webpack_exports__, "Tooltips", function() { return /* reexport */ Tooltips; });
+__webpack_require__.d(__webpack_exports__, "tooltipContent", function() { return /* reexport */ tooltipContent_tooltipContent; });
 __webpack_require__.d(__webpack_exports__, "MatomoDialog", function() { return /* reexport */ MatomoDialog; });
 __webpack_require__.d(__webpack_exports__, "MatomoModal", function() { return /* reexport */ MatomoModal; });
 __webpack_require__.d(__webpack_exports__, "ExpandOnClick", function() { return /* reexport */ ExpandOnClick; });
@@ -205,6 +207,8 @@ __webpack_require__.d(__webpack_exports__, "ReportingMenuStore", function() { re
 __webpack_require__.d(__webpack_exports__, "ReportingPagesStore", function() { return /* reexport */ ReportingPages_store; });
 __webpack_require__.d(__webpack_exports__, "ReportMetadataStore", function() { return /* reexport */ ReportMetadata_store; });
 __webpack_require__.d(__webpack_exports__, "WidgetsStore", function() { return /* reexport */ Widgets_store; });
+__webpack_require__.d(__webpack_exports__, "ReportHeader", function() { return /* reexport */ ReportHeader; });
+__webpack_require__.d(__webpack_exports__, "WidgetControls", function() { return /* reexport */ WidgetControls; });
 __webpack_require__.d(__webpack_exports__, "WidgetLoader", function() { return /* reexport */ WidgetLoader; });
 __webpack_require__.d(__webpack_exports__, "ClientWidgetRenderer", function() { return /* reexport */ ClientWidgetRenderer; });
 __webpack_require__.d(__webpack_exports__, "WidgetContainer", function() { return /* reexport */ WidgetContainer; });
@@ -1088,6 +1092,105 @@ class MatomoUrl_MatomoUrl {
 const instance = new MatomoUrl_MatomoUrl();
 /* harmony default export */ var src_MatomoUrl_MatomoUrl = (instance);
 MatomoUrl_piwik.updatePeriodParamsFromUrl = instance.updatePeriodParamsFromUrl.bind(instance);
+// CONCATENATED MODULE: ./plugins/CoreHome/vue/src/MatomoUrl/queryParameterNames.ts
+/*!
+ * Matomo - free/libre analytics platform
+ *
+ * @link    https://matomo.org
+ * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
+ */
+// Reject unsupported or ambiguous request parameter names.
+const NULL_BYTE = '\u0000';
+const APPENDS_LIKE_EMPTY_SUBSCRIPT = /\[[ \t\n\v\f\r]\]/;
+const COMPLETE_SUBSCRIPTS = /^[^[]+(?:\[[^\]]*\])*$/;
+const UNTERMINATED_FIRST_SUBSCRIPT = /^[^[]+\[[^\]]*$/;
+const REWRITTEN_IN_A_BASE_NAME = /[. ]/g;
+const REWRITTEN_IN_A_WHOLE_NAME = /[. []/g;
+function isCanonicalQueryParameterName(name) {
+  if (name === '' || name.includes(NULL_BYTE) || name.startsWith(' ') || APPENDS_LIKE_EMPTY_SUBSCRIPT.test(name)) {
+    return false;
+  }
+  return !name.includes('[') || COMPLETE_SUBSCRIPTS.test(name) || UNTERMINATED_FIRST_SUBSCRIPT.test(name);
+}
+function getServerParameterName(name) {
+  const firstSubscript = name.indexOf('[');
+  if (firstSubscript === -1) {
+    return name.replace(REWRITTEN_IN_A_BASE_NAME, '_');
+  }
+  if (!COMPLETE_SUBSCRIPTS.test(name)) {
+    return name.replace(REWRITTEN_IN_A_WHOLE_NAME, '_');
+  }
+  return name.substring(0, firstSubscript).replace(REWRITTEN_IN_A_BASE_NAME, '_') + name.substring(firstSubscript);
+}
+function reportUnsupportedQueryParameterName(name) {
+  console.error(`Dropping request parameter with an unsupported name: ${name}`);
+}
+function decodeParameterName(encodedName) {
+  try {
+    return decodeURIComponent(encodedName.replace(/\+/g, '%20'));
+  } catch (e) {
+    return null;
+  }
+}
+function parseQueryParameter(pair) {
+  if (!pair) {
+    return null;
+  }
+  const separatorIndex = pair.indexOf('=');
+  const encodedName = separatorIndex === -1 ? pair : pair.substring(0, separatorIndex);
+  const name = decodeParameterName(encodedName);
+  if (name === null || !isCanonicalQueryParameterName(name)) {
+    reportUnsupportedQueryParameterName(encodedName);
+    return null;
+  }
+  return {
+    pair,
+    encodedName,
+    name,
+    serverName: getServerParameterName(name)
+  };
+}
+// The same name repeated is one parameter, so only differing names are ambiguous.
+function findAmbiguousServerNames(parameters) {
+  const firstNameByServerName = new Map();
+  const ambiguous = new Set();
+  parameters.forEach(({
+    name,
+    serverName
+  }) => {
+    const firstName = firstNameByServerName.get(serverName);
+    if (firstName === undefined) {
+      firstNameByServerName.set(serverName, name);
+    } else if (firstName !== name) {
+      ambiguous.add(serverName);
+    }
+  });
+  return ambiguous;
+}
+/**
+ * Filters unsupported parameter names from a serialized query string.
+ */
+function dropMalformedQueryParameters(queryString) {
+  if (!queryString) {
+    return queryString;
+  }
+  const parameters = queryString.split('&').map(parseQueryParameter).filter(parameter => parameter !== null);
+  const ambiguousServerNames = findAmbiguousServerNames(parameters);
+  const keptParameters = parameters.filter(({
+    encodedName,
+    name,
+    serverName
+  }) => {
+    if (serverName !== name && ambiguousServerNames.has(serverName)) {
+      reportUnsupportedQueryParameterName(encodedName);
+      return false;
+    }
+    return true;
+  });
+  return keptParameters.map(({
+    pair
+  }) => pair).join('&');
+}
 // CONCATENATED MODULE: ./plugins/CoreHome/vue/src/CookieHelper/CookieHelper.ts
 /*
  * General utils for managing cookies in Typescript.
@@ -1137,6 +1240,7 @@ function AjaxHelper_defineProperty(obj, key, value) { if (key in obj) { Object.d
  * @link    https://matomo.org
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
+
 
 
 
@@ -1706,6 +1810,11 @@ class AjaxHelper_AjaxHelper {
     const params = typeof initialParams === 'string' ? window.broadcast.getValuesFromUrl(initialParams) : initialParams;
     const arrayParams = ['compareSegments', 'comparePeriods', 'compareDates'];
     Object.keys(params).forEach(key => {
+      // String input is validated after serialization.
+      if (!isCanonicalQueryParameterName(key)) {
+        reportUnsupportedQueryParameterName(key);
+        return;
+      }
       let value = params[key];
       if (arrayParams.indexOf(key) !== -1 && !value) {
         return;
@@ -2019,7 +2128,16 @@ class AjaxHelper_AjaxHelper {
 AjaxHelper_defineProperty(AjaxHelper_AjaxHelper, "UNSUPPORTED_BULK_RESPONSE_OBJECT_ERROR", 'AjaxHelper returnResponseObject is not supported for bulk requests.');
 // CONCATENATED MODULE: ./plugins/CoreHome/vue/src/AjaxHelper/AjaxHelper.adapter.ts
 
+
 window.ajaxHelper = AjaxHelper_AjaxHelper;
+// Apply the shared parameter-name validation to query strings produced by jQuery.
+(function guardSerializedParameterNames(jq) {
+  const originalParam = jq.param;
+  function param(...args) {
+    return dropMalformedQueryParameters(originalParam.apply(this, args));
+  }
+  jq.param = param;
+})(window.$);
 // CONCATENATED MODULE: ./plugins/CoreHome/vue/src/NumberFormatter/NumberFormatter.ts
 function NumberFormatter_defineProperty(obj, key, value) { if (key in obj) { Object.defineProperty(obj, key, { value: value, enumerable: true, configurable: true, writable: true }); } else { obj[key] = value; } return obj; }
 /*!
@@ -2612,6 +2730,24 @@ function clone(p) {
   }
   return JSON.parse(JSON.stringify(p));
 }
+// CONCATENATED MODULE: ./plugins/CoreHome/vue/src/ucfirst.ts
+/*!
+ * Matomo - free/libre analytics platform
+ *
+ * @link    https://matomo.org
+ * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
+ */
+/**
+ * Uppercase the first character of a string, leaving the rest untouched (e.g. "visits" ->
+ * "Visits"). Uses locale-aware Unicode casing; an empty or missing value yields an empty string.
+ */
+function ucfirst(text, locale) {
+  if (!text) {
+    return '';
+  }
+  const [firstCharacter, ...remainingCharacters] = Array.from(text);
+  return firstCharacter.toLocaleUpperCase(locale || undefined) + remainingCharacters.join('');
+}
 // CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-babel/node_modules/cache-loader/dist/cjs.js??ref--13-0!./node_modules/@vue/cli-plugin-babel/node_modules/thread-loader/dist/cjs.js!./node_modules/babel-loader/lib!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist/templateLoader.js??ref--6!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/VueEntryContainer/VueEntryContainer.vue?vue&type=template&id=6cb9164b
 
 const _hoisted_1 = {
@@ -2904,6 +3040,26 @@ function doFocusIf(el, binding) {
     doFocusIf(el, binding);
   }
 });
+// CONCATENATED MODULE: ./plugins/CoreHome/vue/src/Tooltips/tooltipContent.ts
+/*!
+ * Matomo - free/libre analytics platform
+ *
+ * @link    https://matomo.org
+ * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
+ */
+/**
+ * Content transform for jQuery UI tooltips that show the `title` of the hovered element.
+ *
+ * Meant to be passed as the widget's `content` option, so it is called with the target element as
+ * `this`.
+ *
+ * jQuery UI inserts what we return with `.html()`, and the browser has already decoded the
+ * attribute, so the value is parsed as HTML a second time. It therefore goes through the tooltip
+ * sanitizer rather than the general one, which also turns the title's line breaks into `<br />`.
+ */
+function tooltipContent_tooltipContent() {
+  return window.vueSanitizeTooltip(this.getAttribute('title') || '');
+}
 // CONCATENATED MODULE: ./plugins/CoreHome/vue/src/Tooltips/Tooltips.ts
 /*!
  * Matomo - free/libre analytics platform
@@ -2911,16 +3067,13 @@ function doFocusIf(el, binding) {
  * @link    https://matomo.org
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
+
 const {
   $: Tooltips_$
 } = window;
 // Tracks the MutationObserver attached to each tooltip host so it can be
 // disconnected again when the host element is unmounted.
 const observers = new WeakMap();
-function defaultContentTransform() {
-  const title = Tooltips_$(this).attr('title') || '';
-  return window.vueSanitize(title.replace(/\n/g, '<br />'));
-}
 /**
  * jQuery UI shows a single, delegated tooltip for every descendant of the host
  * element that has a `title`. It only auto-closes a tooltip when its target
@@ -2963,7 +3116,7 @@ function setupTooltips(el, binding) {
   }
   Tooltips_$(el).tooltip({
     track: true,
-    content: ((_binding$value = binding.value) === null || _binding$value === void 0 ? void 0 : _binding$value.content) || defaultContentTransform,
+    content: ((_binding$value = binding.value) === null || _binding$value === void 0 ? void 0 : _binding$value.content) || tooltipContent_tooltipContent,
     show: typeof ((_binding$value2 = binding.value) === null || _binding$value2 === void 0 ? void 0 : _binding$value2.show) !== 'undefined' ? (_binding$value3 = binding.value) === null || _binding$value3 === void 0 ? void 0 : _binding$value3.show : {
       delay: ((_binding$value4 = binding.value) === null || _binding$value4 === void 0 ? void 0 : _binding$value4.delay) || 700,
       duration: ((_binding$value5 = binding.value) === null || _binding$value5 === void 0 ? void 0 : _binding$value5.duration) || 200
@@ -4213,44 +4366,44 @@ const {
 ContentBlockvue_type_script_lang_ts.render = ContentBlockvue_type_template_id_7546a849_render
 
 /* harmony default export */ var ContentBlock = (ContentBlockvue_type_script_lang_ts);
-// CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-babel/node_modules/cache-loader/dist/cjs.js??ref--13-0!./node_modules/@vue/cli-plugin-babel/node_modules/thread-loader/dist/cjs.js!./node_modules/babel-loader/lib!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist/templateLoader.js??ref--6!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/Comparisons/Comparisons.vue?vue&type=template&id=50602006
+// CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-babel/node_modules/cache-loader/dist/cjs.js??ref--13-0!./node_modules/@vue/cli-plugin-babel/node_modules/thread-loader/dist/cjs.js!./node_modules/babel-loader/lib!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist/templateLoader.js??ref--6!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/Comparisons/Comparisons.vue?vue&type=template&id=23a3e9d8
 
-const Comparisonsvue_type_template_id_50602006_hoisted_1 = {
+const Comparisonsvue_type_template_id_23a3e9d8_hoisted_1 = {
   key: 0,
   ref: "root",
   class: "matomo-comparisons"
 };
-const Comparisonsvue_type_template_id_50602006_hoisted_2 = {
+const Comparisonsvue_type_template_id_23a3e9d8_hoisted_2 = {
   class: "comparison-type"
 };
-const Comparisonsvue_type_template_id_50602006_hoisted_3 = ["title"];
-const Comparisonsvue_type_template_id_50602006_hoisted_4 = ["href"];
-const Comparisonsvue_type_template_id_50602006_hoisted_5 = ["title"];
-const Comparisonsvue_type_template_id_50602006_hoisted_6 = {
+const Comparisonsvue_type_template_id_23a3e9d8_hoisted_3 = ["title"];
+const Comparisonsvue_type_template_id_23a3e9d8_hoisted_4 = ["href"];
+const Comparisonsvue_type_template_id_23a3e9d8_hoisted_5 = ["title"];
+const Comparisonsvue_type_template_id_23a3e9d8_hoisted_6 = {
   class: "comparison-period-label"
 };
-const Comparisonsvue_type_template_id_50602006_hoisted_7 = ["onClick"];
-const Comparisonsvue_type_template_id_50602006_hoisted_8 = ["title"];
-const Comparisonsvue_type_template_id_50602006_hoisted_9 = {
+const Comparisonsvue_type_template_id_23a3e9d8_hoisted_7 = ["onClick"];
+const Comparisonsvue_type_template_id_23a3e9d8_hoisted_8 = ["title"];
+const Comparisonsvue_type_template_id_23a3e9d8_hoisted_9 = {
   class: "loadingPiwik",
   style: {
     "display": "none"
   }
 };
-function Comparisonsvue_type_template_id_50602006_render(_ctx, _cache, $props, $setup, $data, $options) {
+function Comparisonsvue_type_template_id_23a3e9d8_render(_ctx, _cache, $props, $setup, $data, $options) {
   const _component_MatomoLoader = Object(external_commonjs_vue_commonjs2_vue_root_Vue_["resolveComponent"])("MatomoLoader");
   const _directive_tooltips = Object(external_commonjs_vue_commonjs2_vue_root_Vue_["resolveDirective"])("tooltips");
-  return _ctx.isComparing ? Object(external_commonjs_vue_commonjs2_vue_root_Vue_["withDirectives"])((Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("div", Comparisonsvue_type_template_id_50602006_hoisted_1, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("h3", null, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(_ctx.translate('General_Comparisons')), 1), (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(true), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])(external_commonjs_vue_commonjs2_vue_root_Vue_["Fragment"], null, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["renderList"])(_ctx.segmentComparisons, (comparison, $index) => {
+  return _ctx.isComparing ? Object(external_commonjs_vue_commonjs2_vue_root_Vue_["withDirectives"])((Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("div", Comparisonsvue_type_template_id_23a3e9d8_hoisted_1, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("h3", null, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(_ctx.translate('General_Comparisons')), 1), (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(true), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])(external_commonjs_vue_commonjs2_vue_root_Vue_["Fragment"], null, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["renderList"])(_ctx.segmentComparisons, (comparison, $index) => {
     return Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("div", {
       class: "comparison card",
       key: comparison.index
-    }, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", Comparisonsvue_type_template_id_50602006_hoisted_2, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(_ctx.translate('General_Segment')), 1), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", {
+    }, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", Comparisonsvue_type_template_id_23a3e9d8_hoisted_2, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(_ctx.translate('General_Segment')), 1), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", {
       class: "title",
       title: _ctx.getTitleTooltip(comparison)
     }, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("a", {
       target: "_blank",
       href: _ctx.getUrlToSegment(comparison.params.segment)
-    }, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(comparison.title), 9, Comparisonsvue_type_template_id_50602006_hoisted_4)], 8, Comparisonsvue_type_template_id_50602006_hoisted_3), (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(true), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])(external_commonjs_vue_commonjs2_vue_root_Vue_["Fragment"], null, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["renderList"])(_ctx.periodComparisons, periodComparison => {
+    }, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(comparison.title), 9, Comparisonsvue_type_template_id_23a3e9d8_hoisted_4)], 8, Comparisonsvue_type_template_id_23a3e9d8_hoisted_3), (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(true), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])(external_commonjs_vue_commonjs2_vue_root_Vue_["Fragment"], null, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["renderList"])(_ctx.periodComparisons, periodComparison => {
       return Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("div", {
         class: "comparison-period",
         key: periodComparison.index,
@@ -4260,7 +4413,7 @@ function Comparisonsvue_type_template_id_50602006_render(_ctx, _cache, $props, $
         style: Object(external_commonjs_vue_commonjs2_vue_root_Vue_["normalizeStyle"])({
           'background-color': _ctx.getSeriesColor(comparison, periodComparison)
         })
-      }, null, 4), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", Comparisonsvue_type_template_id_50602006_hoisted_6, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(periodComparison.title) + " (" + Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(_ctx.getComparisonPeriodType(periodComparison)) + ") ", 1)], 8, Comparisonsvue_type_template_id_50602006_hoisted_5);
+      }, null, 4), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", Comparisonsvue_type_template_id_23a3e9d8_hoisted_6, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(periodComparison.title) + " (" + Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(_ctx.getComparisonPeriodType(periodComparison)) + ") ", 1)], 8, Comparisonsvue_type_template_id_23a3e9d8_hoisted_5);
     }), 128)), _ctx.segmentComparisons.length > 1 ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("a", {
       key: 0,
       class: "remove-button",
@@ -4268,14 +4421,13 @@ function Comparisonsvue_type_template_id_50602006_render(_ctx, _cache, $props, $
     }, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", {
       class: "icon icon-close",
       title: _ctx.translate('General_ClickToRemoveComp')
-    }, null, 8, Comparisonsvue_type_template_id_50602006_hoisted_8)], 8, Comparisonsvue_type_template_id_50602006_hoisted_7)) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true)]);
-  }), 128)), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", Comparisonsvue_type_template_id_50602006_hoisted_9, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createVNode"])(_component_MatomoLoader), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createTextVNode"])(" " + Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(_ctx.translate('General_LoadingData')), 1)])])), [[_directive_tooltips, {
+    }, null, 8, Comparisonsvue_type_template_id_23a3e9d8_hoisted_8)], 8, Comparisonsvue_type_template_id_23a3e9d8_hoisted_7)) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true)]);
+  }), 128)), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", Comparisonsvue_type_template_id_23a3e9d8_hoisted_9, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createVNode"])(_component_MatomoLoader), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createTextVNode"])(" " + Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(_ctx.translate('General_LoadingData')), 1)])])), [[_directive_tooltips, {
     duration: 200,
-    delay: 200,
-    content: _ctx.transformTooltipContent
+    delay: 200
   }]]) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true);
 }
-// CONCATENATED MODULE: ./plugins/CoreHome/vue/src/Comparisons/Comparisons.vue?vue&type=template&id=50602006
+// CONCATENATED MODULE: ./plugins/CoreHome/vue/src/Comparisons/Comparisons.vue?vue&type=template&id=23a3e9d8
 
 // CONCATENATED MODULE: ./plugins/CoreHome/vue/src/Segmentation/Segments.store.ts
 function Segments_store_defineProperty(obj, key, value) { if (key in obj) { Object.defineProperty(obj, key, { value: value, enumerable: true, configurable: true, writable: true }); } else { obj[key] = value; } return obj; }
@@ -4346,7 +4498,7 @@ class Comparisons_store_ComparisonsStore {
     }));
     Comparisons_store_defineProperty(this, "state", Object(external_commonjs_vue_commonjs2_vue_root_Vue_["readonly"])(this.privateState));
     // for tests
-    Comparisons_store_defineProperty(this, "colors", {});
+    Comparisons_store_defineProperty(this, "colors", Object(external_commonjs_vue_commonjs2_vue_root_Vue_["ref"])({}));
     Comparisons_store_defineProperty(this, "segmentComparisons", Object(external_commonjs_vue_commonjs2_vue_root_Vue_["computed"])(() => this.parseSegmentComparisons()));
     Comparisons_store_defineProperty(this, "periodComparisons", Object(external_commonjs_vue_commonjs2_vue_root_Vue_["computed"])(() => this.parsePeriodComparisons()));
     Comparisons_store_defineProperty(this, "isEnabled", Object(external_commonjs_vue_commonjs2_vue_root_Vue_["computed"])(() => this.checkEnabledForCurrentPage()));
@@ -4358,7 +4510,7 @@ class Comparisons_store_ComparisonsStore {
       });
     }
     $(() => {
-      this.colors = this.getAllSeriesColors();
+      this.colors.value = this.getAllSeriesColors();
     });
     Object(external_commonjs_vue_commonjs2_vue_root_Vue_["watch"])(() => this.getUrlStateWithoutPopoverKey(), () => Matomo_Matomo.postEvent('piwikComparisonsChanged'));
   }
@@ -4392,10 +4544,10 @@ class Comparisons_store_ComparisonsStore {
   getSeriesColor(segmentComparison, periodComparison, metricIndex = 0) {
     const seriesIndex = this.getComparisonSeriesIndex(periodComparison.index, segmentComparison.index) % SERIES_COLOR_COUNT;
     if (metricIndex === 0) {
-      return this.colors[`series${seriesIndex}`];
+      return this.colors.value[`series${seriesIndex}`];
     }
     const shadeIndex = metricIndex % SERIES_SHADE_COUNT;
-    return this.colors[`series${seriesIndex}-shade${shadeIndex}`];
+    return this.colors.value[`series${seriesIndex}-shade${shadeIndex}`];
   }
   getSeriesColorName(seriesIndex, metricIndex) {
     let colorName = `series${seriesIndex % SERIES_COLOR_COUNT}`;
@@ -4428,7 +4580,7 @@ class Comparisons_store_ComparisonsStore {
         seriesInfo.push({
           index: seriesIndex,
           params: Object.assign(Object.assign({}, segmentComp.params), periodComp.params),
-          color: this.colors[`series${seriesIndex}`]
+          color: this.colors.value[`series${seriesIndex}`]
         });
         seriesIndex += 1;
       });
@@ -4633,19 +4785,11 @@ class Comparisons_store_ComparisonsStore {
     const segmentComparisons = Object(external_commonjs_vue_commonjs2_vue_root_Vue_["computed"])(() => Comparisons_store_instance.getSegmentComparisons());
     const periodComparisons = Object(external_commonjs_vue_commonjs2_vue_root_Vue_["computed"])(() => Comparisons_store_instance.getPeriodComparisons());
     const getSeriesColor = Comparisons_store_instance.getSeriesColor.bind(Comparisons_store_instance);
-    function transformTooltipContent() {
-      const title = window.$(this).attr('title');
-      if (!title) {
-        return title;
-      }
-      return window.vueSanitize(title.replace(/\n/g, '<br />'));
-    }
     return {
       isComparing,
       segmentComparisons,
       periodComparisons,
-      getSeriesColor,
-      transformTooltipContent
+      getSeriesColor
     };
   },
   methods: {
@@ -4721,7 +4865,7 @@ class Comparisons_store_ComparisonsStore {
       const comparisonRowIndex = Comparisons_store_instance.getComparisonSeriesIndex(periodComp.index, segmentComp.index);
       const comparisonRow = visitsSummary.reportData.comparisons[comparisonRowIndex];
       const firstPeriodRow = visitsSummary.reportData.comparisons[segmentComp.index];
-      let tooltip = '<div class="comparison-card-tooltip">';
+      let tooltip = '';
       let visitsPercent = (comparisonRow.nb_visits / firstRow.nb_visits * 100).toFixed(2);
       visitsPercent = `${visitsPercent}%`;
       tooltip += translate('General_ComparisonCardTooltip1', [`'${this.htmlentities(comparisonRow.compareSegmentPretty)}'`, comparisonRow.comparePeriodPretty, visitsPercent, comparisonRow.nb_visits.toString(), firstRow.nb_visits.toString()]);
@@ -4729,7 +4873,6 @@ class Comparisons_store_ComparisonsStore {
         tooltip += '<br/><br/>';
         tooltip += translate('General_ComparisonCardTooltip2', [comparisonRow.nb_visits_change.toString(), this.htmlentities(firstPeriodRow.compareSegmentPretty), firstPeriodRow.comparePeriodPretty]);
       }
-      tooltip += '</div>';
       return tooltip;
     },
     htmlentities(str) {
@@ -4749,7 +4892,7 @@ class Comparisons_store_ComparisonsStore {
 
 
 
-Comparisonsvue_type_script_lang_ts.render = Comparisonsvue_type_template_id_50602006_render
+Comparisonsvue_type_script_lang_ts.render = Comparisonsvue_type_template_id_23a3e9d8_render
 
 /* harmony default export */ var Comparisons = (Comparisonsvue_type_script_lang_ts);
 // CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-babel/node_modules/cache-loader/dist/cjs.js??ref--13-0!./node_modules/@vue/cli-plugin-babel/node_modules/thread-loader/dist/cjs.js!./node_modules/babel-loader/lib!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist/templateLoader.js??ref--6!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/MenuItemsDropdown/MenuItemsDropdown.vue?vue&type=template&id=2ca24410
@@ -10215,6 +10358,215 @@ class ReportMetadata_store_ReportMetadataStore {
   }
 }
 /* harmony default export */ var ReportMetadata_store = (new ReportMetadata_store_ReportMetadataStore());
+// CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-babel/node_modules/cache-loader/dist/cjs.js??ref--13-0!./node_modules/@vue/cli-plugin-babel/node_modules/thread-loader/dist/cjs.js!./node_modules/babel-loader/lib!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist/templateLoader.js??ref--6!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/ReportHeader/ReportHeader.vue?vue&type=template&id=4974b272
+
+const ReportHeadervue_type_template_id_4974b272_hoisted_1 = {
+  class: "reportHeader"
+};
+const ReportHeadervue_type_template_id_4974b272_hoisted_2 = {
+  class: "reportHeader__main"
+};
+const ReportHeadervue_type_template_id_4974b272_hoisted_3 = ["role", "tabindex", "title"];
+const ReportHeadervue_type_template_id_4974b272_hoisted_4 = {
+  class: "u-visuallyHidden"
+};
+const ReportHeadervue_type_template_id_4974b272_hoisted_5 = {
+  class: "reportHeader__widgetControls"
+};
+const ReportHeadervue_type_template_id_4974b272_hoisted_6 = /*#__PURE__*/Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", {
+  class: "reportHeader__actions"
+}, null, -1);
+function ReportHeadervue_type_template_id_4974b272_render(_ctx, _cache, $props, $setup, $data, $options) {
+  const _component_WidgetControls = Object(external_commonjs_vue_commonjs2_vue_root_Vue_["resolveComponent"])("WidgetControls");
+  return Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("div", ReportHeadervue_type_template_id_4974b272_hoisted_1, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", ReportHeadervue_type_template_id_4974b272_hoisted_2, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("h3", {
+    class: Object(external_commonjs_vue_commonjs2_vue_root_Vue_["normalizeClass"])(["reportHeader__title widgetName", {
+      'reportHeader__title--clickable': _ctx.titleClickable
+    }]),
+    role: _ctx.titleClickable ? 'button' : undefined,
+    tabindex: _ctx.titleClickable ? 0 : undefined,
+    title: _ctx.titleClickable ? _ctx.titleClickHint : undefined,
+    onClick: _cache[0] || (_cache[0] = (...args) => _ctx.onTitleClick && _ctx.onTitleClick(...args)),
+    onKeydown: [_cache[1] || (_cache[1] = Object(external_commonjs_vue_commonjs2_vue_root_Vue_["withKeys"])(Object(external_commonjs_vue_commonjs2_vue_root_Vue_["withModifiers"])((...args) => _ctx.onTitleClick && _ctx.onTitleClick(...args), ["prevent"]), ["enter"])), _cache[2] || (_cache[2] = Object(external_commonjs_vue_commonjs2_vue_root_Vue_["withKeys"])(Object(external_commonjs_vue_commonjs2_vue_root_Vue_["withModifiers"])((...args) => _ctx.onTitleClick && _ctx.onTitleClick(...args), ["prevent"]), ["space"]))]
+  }, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", null, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(_ctx.title), 1)], 42, ReportHeadervue_type_template_id_4974b272_hoisted_3), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", ReportHeadervue_type_template_id_4974b272_hoisted_4, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(_ctx.translate('General_Widget')), 1)]), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", ReportHeadervue_type_template_id_4974b272_hoisted_5, [_ctx.hasControls ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createBlock"])(_component_WidgetControls, {
+    key: 0,
+    "can-minimise": _ctx.controls.minimise,
+    "can-maximise": _ctx.controls.maximise,
+    "can-refresh": _ctx.controls.refresh,
+    "can-close": _ctx.controls.close,
+    onMinimise: _cache[3] || (_cache[3] = $event => _ctx.onControl('minimise')),
+    onMaximise: _cache[4] || (_cache[4] = $event => _ctx.onControl('maximise')),
+    onRefresh: _cache[5] || (_cache[5] = $event => _ctx.onControl('refresh')),
+    onClose: _cache[6] || (_cache[6] = $event => _ctx.onControl('close'))
+  }, null, 8, ["can-minimise", "can-maximise", "can-refresh", "can-close"])) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true)]), ReportHeadervue_type_template_id_4974b272_hoisted_6]);
+}
+// CONCATENATED MODULE: ./plugins/CoreHome/vue/src/ReportHeader/ReportHeader.vue?vue&type=template&id=4974b272
+
+// CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-babel/node_modules/cache-loader/dist/cjs.js??ref--13-0!./node_modules/@vue/cli-plugin-babel/node_modules/thread-loader/dist/cjs.js!./node_modules/babel-loader/lib!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist/templateLoader.js??ref--6!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/WidgetControls/WidgetControls.vue?vue&type=template&id=4a7a326c
+
+const WidgetControlsvue_type_template_id_4a7a326c_hoisted_1 = {
+  class: "widgetControls"
+};
+const WidgetControlsvue_type_template_id_4a7a326c_hoisted_2 = ["title", "aria-label", "onClick"];
+function WidgetControlsvue_type_template_id_4a7a326c_render(_ctx, _cache, $props, $setup, $data, $options) {
+  return Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("div", WidgetControlsvue_type_template_id_4a7a326c_hoisted_1, [(Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(true), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])(external_commonjs_vue_commonjs2_vue_root_Vue_["Fragment"], null, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["renderList"])(_ctx.visibleControls, control => {
+    return Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("button", {
+      key: control.id,
+      type: "button",
+      class: Object(external_commonjs_vue_commonjs2_vue_root_Vue_["normalizeClass"])(["widgetControls__action", `widgetControls__action--${control.id}`]),
+      title: control.label,
+      "aria-label": control.label,
+      onClick: $event => _ctx.$emit(control.id)
+    }, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", {
+      class: Object(external_commonjs_vue_commonjs2_vue_root_Vue_["normalizeClass"])(["widgetControls__icon", control.icon])
+    }, null, 2)], 10, WidgetControlsvue_type_template_id_4a7a326c_hoisted_2);
+  }), 128))]);
+}
+// CONCATENATED MODULE: ./plugins/CoreHome/vue/src/WidgetControls/WidgetControls.vue?vue&type=template&id=4a7a326c
+
+// CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-typescript/node_modules/cache-loader/dist/cjs.js??ref--15-0!./node_modules/babel-loader/lib!./node_modules/@vue/cli-plugin-typescript/node_modules/ts-loader??ref--15-2!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/WidgetControls/WidgetControls.vue?vue&type=script&lang=ts
+
+
+/* harmony default export */ var WidgetControlsvue_type_script_lang_ts = (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["defineComponent"])({
+  props: {
+    canMinimise: Boolean,
+    canMaximise: Boolean,
+    canRefresh: Boolean,
+    canClose: Boolean
+  },
+  emits: ['minimise', 'maximise', 'refresh', 'close'],
+  computed: {
+    visibleControls() {
+      const controls = [{
+        id: 'refresh',
+        icon: 'icon-reload',
+        label: translate('General_Refresh'),
+        visible: this.canRefresh
+      }, {
+        id: 'minimise',
+        icon: 'icon-minimise',
+        label: translate('Dashboard_Minimise'),
+        visible: this.canMinimise
+      }, {
+        id: 'maximise',
+        icon: 'icon-fullscreen',
+        label: translate('Dashboard_Maximise'),
+        visible: this.canMaximise
+      }, {
+        id: 'close',
+        icon: 'icon-close',
+        label: translate('General_Close'),
+        visible: this.canClose
+      }];
+      return controls.filter(control => control.visible);
+    }
+  }
+}));
+// CONCATENATED MODULE: ./plugins/CoreHome/vue/src/WidgetControls/WidgetControls.vue?vue&type=script&lang=ts
+ 
+// CONCATENATED MODULE: ./plugins/CoreHome/vue/src/WidgetControls/WidgetControls.vue
+
+
+
+WidgetControlsvue_type_script_lang_ts.render = WidgetControlsvue_type_template_id_4a7a326c_render
+
+/* harmony default export */ var WidgetControls = (WidgetControlsvue_type_script_lang_ts);
+// CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-typescript/node_modules/cache-loader/dist/cjs.js??ref--15-0!./node_modules/babel-loader/lib!./node_modules/@vue/cli-plugin-typescript/node_modules/ts-loader??ref--15-2!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/ReportHeader/ReportHeader.vue?vue&type=script&lang=ts
+
+
+
+// Which widget controls each context exposes. Kept here so every surface that renders
+// the header stays consistent with the redesign spec. `dashboard` is the normal widget state
+// (all controls only make sense on a dashboard); `maximised`/`collapsed` are its state
+// variants; `widgetized`/`preview` render no controls. Consumers outside a widget (e.g.
+// full-page reports) pass a no-control context.
+const CONTROLS_BY_CONTEXT = {
+  dashboard: {
+    minimise: true,
+    maximise: true,
+    refresh: true,
+    close: true
+  },
+  maximised: {
+    minimise: true,
+    maximise: false,
+    refresh: true,
+    close: false
+  },
+  collapsed: {
+    minimise: false,
+    maximise: true,
+    refresh: false,
+    close: true
+  },
+  widgetized: {
+    minimise: false,
+    maximise: false,
+    refresh: false,
+    close: false
+  },
+  preview: {
+    minimise: false,
+    maximise: false,
+    refresh: false,
+    close: false
+  }
+};
+/* harmony default export */ var ReportHeadervue_type_script_lang_ts = (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["defineComponent"])({
+  props: {
+    context: {
+      type: String,
+      default: 'dashboard'
+    },
+    title: {
+      type: String,
+      default: ''
+    },
+    titleClickable: Boolean,
+    titleClickHint: {
+      type: String,
+      default: ''
+    }
+  },
+  components: {
+    WidgetControls: WidgetControls
+  },
+  emits: ['minimise', 'maximise', 'refresh', 'close', 'titleClick'],
+  computed: {
+    controls() {
+      return CONTROLS_BY_CONTEXT[this.context] || CONTROLS_BY_CONTEXT.widgetized;
+    },
+    hasControls() {
+      const c = this.controls;
+      return c.minimise || c.maximise || c.refresh || c.close;
+    }
+  },
+  methods: {
+    translate: translate,
+    onTitleClick() {
+      if (this.titleClickable) {
+        this.$emit('titleClick');
+      }
+    },
+    onControl(intent) {
+      // Re-emit for Vue-native consumers...
+      this.$emit(intent);
+      // ...and dispatch a bubbling native event so non-Vue owners (the jQuery dashboard
+      // widget) can bridge control intents back to their existing handlers.
+      this.$el.dispatchEvent(new CustomEvent(`widgetcontrol:${intent}`, {
+        bubbles: true
+      }));
+    }
+  }
+}));
+// CONCATENATED MODULE: ./plugins/CoreHome/vue/src/ReportHeader/ReportHeader.vue?vue&type=script&lang=ts
+ 
+// CONCATENATED MODULE: ./plugins/CoreHome/vue/src/ReportHeader/ReportHeader.vue
+
+
+
+ReportHeadervue_type_script_lang_ts.render = ReportHeadervue_type_template_id_4974b272_render
+
+/* harmony default export */ var ReportHeader = (ReportHeadervue_type_script_lang_ts);
 // CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-babel/node_modules/cache-loader/dist/cjs.js??ref--13-0!./node_modules/@vue/cli-plugin-babel/node_modules/thread-loader/dist/cjs.js!./node_modules/babel-loader/lib!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist/templateLoader.js??ref--6!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/WidgetLoader/WidgetLoader.vue?vue&type=template&id=24b8f926
 
 const WidgetLoadervue_type_template_id_24b8f926_hoisted_1 = {
@@ -10767,16 +11119,16 @@ function WidgetByDimensionContainervue_type_template_id_ad0a8c4a_render(_ctx, _c
 WidgetByDimensionContainervue_type_script_lang_ts.render = WidgetByDimensionContainervue_type_template_id_ad0a8c4a_render
 
 /* harmony default export */ var WidgetByDimensionContainer = (WidgetByDimensionContainervue_type_script_lang_ts);
-// CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-babel/node_modules/cache-loader/dist/cjs.js??ref--13-0!./node_modules/@vue/cli-plugin-babel/node_modules/thread-loader/dist/cjs.js!./node_modules/babel-loader/lib!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist/templateLoader.js??ref--6!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/Widget/Widget.vue?vue&type=template&id=17541248
+// CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-babel/node_modules/cache-loader/dist/cjs.js??ref--13-0!./node_modules/@vue/cli-plugin-babel/node_modules/thread-loader/dist/cjs.js!./node_modules/babel-loader/lib!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist/templateLoader.js??ref--6!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/Widget/Widget.vue?vue&type=template&id=b2f3c98c
 
-const Widgetvue_type_template_id_17541248_hoisted_1 = ["id"];
-const Widgetvue_type_template_id_17541248_hoisted_2 = {
+const Widgetvue_type_template_id_b2f3c98c_hoisted_1 = ["id"];
+const Widgetvue_type_template_id_b2f3c98c_hoisted_2 = {
   key: 2
 };
-const Widgetvue_type_template_id_17541248_hoisted_3 = {
+const Widgetvue_type_template_id_b2f3c98c_hoisted_3 = {
   key: 3
 };
-function Widgetvue_type_template_id_17541248_render(_ctx, _cache, $props, $setup, $data, $options) {
+function Widgetvue_type_template_id_b2f3c98c_render(_ctx, _cache, $props, $setup, $data, $options) {
   const _component_WidgetLoader = Object(external_commonjs_vue_commonjs2_vue_root_Vue_["resolveComponent"])("WidgetLoader");
   const _component_ClientWidgetRenderer = Object(external_commonjs_vue_commonjs2_vue_root_Vue_["resolveComponent"])("ClientWidgetRenderer");
   const _component_WidgetContainer = Object(external_commonjs_vue_commonjs2_vue_root_Vue_["resolveComponent"])("WidgetContainer");
@@ -10797,17 +11149,18 @@ function Widgetvue_type_template_id_17541248_render(_ctx, _cache, $props, $setup
     key: 1,
     widget: _ctx.actualWidget,
     widgetized: _ctx.widgetized
-  }, null, 8, ["widget", "widgetized"])) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.actualWidget.isContainer && _ctx.actualWidget.layout !== 'ByDimension' && !this.preventRecursion ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("div", Widgetvue_type_template_id_17541248_hoisted_2, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", null, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createVNode"])(_component_WidgetContainer, {
+  }, null, 8, ["widget", "widgetized"])) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.actualWidget.isContainer && _ctx.actualWidget.layout !== 'ByDimension' && !this.preventRecursion ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("div", Widgetvue_type_template_id_b2f3c98c_hoisted_2, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", null, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createVNode"])(_component_WidgetContainer, {
     container: _ctx.actualWidget.widgets
-  }, null, 8, ["container"])])])) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.actualWidget.isContainer && _ctx.actualWidget.layout === 'ByDimension' ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("div", Widgetvue_type_template_id_17541248_hoisted_3, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", null, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createVNode"])(_component_WidgetByDimensionContainer, {
+  }, null, 8, ["container"])])])) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.actualWidget.isContainer && _ctx.actualWidget.layout === 'ByDimension' ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("div", Widgetvue_type_template_id_b2f3c98c_hoisted_3, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", null, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createVNode"])(_component_WidgetByDimensionContainer, {
     widgets: _ctx.actualWidget.widgets
-  }, null, 8, ["widgets"])])])) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true)], 10, Widgetvue_type_template_id_17541248_hoisted_1)), [[_directive_tooltips, {
-    content: _ctx.tooltipContent
+  }, null, 8, ["widgets"])])])) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true)], 10, Widgetvue_type_template_id_b2f3c98c_hoisted_1)), [[_directive_tooltips, {
+    content: _ctx.widgetTooltipContent
   }]]) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true);
 }
-// CONCATENATED MODULE: ./plugins/CoreHome/vue/src/Widget/Widget.vue?vue&type=template&id=17541248
+// CONCATENATED MODULE: ./plugins/CoreHome/vue/src/Widget/Widget.vue?vue&type=template&id=b2f3c98c
 
 // CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-typescript/node_modules/cache-loader/dist/cjs.js??ref--15-0!./node_modules/babel-loader/lib!./node_modules/@vue/cli-plugin-typescript/node_modules/ts-loader??ref--15-2!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/Widget/Widget.vue?vue&type=script&lang=ts
+
 
 
 
@@ -10877,17 +11230,16 @@ function findContainer(widgetsByCategory, containerId) {
     };
   },
   setup() {
-    function tooltipContent() {
+    function widgetTooltipContent() {
       const $this = window.$(this);
       if ($this.hasClass('matomo-form-field')) {
         // do not show it for form fields
         return '';
       }
-      const title = window.$(this).attr('title') || '';
-      return window.vueSanitize(title.replace(/\n/g, '<br />'));
+      return tooltipContent_tooltipContent.call(this);
     }
     return {
-      tooltipContent
+      widgetTooltipContent
     };
   },
   created() {
@@ -10956,7 +11308,7 @@ function findContainer(widgetsByCategory, containerId) {
 
 
 
-Widgetvue_type_script_lang_ts.render = Widgetvue_type_template_id_17541248_render
+Widgetvue_type_script_lang_ts.render = Widgetvue_type_template_id_b2f3c98c_render
 
 /* harmony default export */ var Widget_Widget = (Widgetvue_type_script_lang_ts);
 // CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-babel/node_modules/cache-loader/dist/cjs.js??ref--13-0!./node_modules/@vue/cli-plugin-babel/node_modules/thread-loader/dist/cjs.js!./node_modules/babel-loader/lib!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist/templateLoader.js??ref--6!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/ReportingPage/ReportingPage.vue?vue&type=template&id=f759ac26
@@ -12063,20 +12415,23 @@ const {
     });
   }
 });
-// CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-babel/node_modules/cache-loader/dist/cjs.js??ref--13-0!./node_modules/@vue/cli-plugin-babel/node_modules/thread-loader/dist/cjs.js!./node_modules/babel-loader/lib!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist/templateLoader.js??ref--6!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/Sparkline/Sparkline.vue?vue&type=template&id=6902c51a
+// CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-babel/node_modules/cache-loader/dist/cjs.js??ref--13-0!./node_modules/@vue/cli-plugin-babel/node_modules/thread-loader/dist/cjs.js!./node_modules/babel-loader/lib!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist/templateLoader.js??ref--6!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/Sparkline/Sparkline.vue?vue&type=template&id=557855d1
 
-const Sparklinevue_type_template_id_6902c51a_hoisted_1 = ["src", "width", "height"];
-function Sparklinevue_type_template_id_6902c51a_render(_ctx, _cache, $props, $setup, $data, $options) {
+const Sparklinevue_type_template_id_557855d1_hoisted_1 = ["src", "width", "height"];
+function Sparklinevue_type_template_id_557855d1_render(_ctx, _cache, $props, $setup, $data, $options) {
   return Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("img", {
     class: "sparklineImg",
     loading: "lazy",
     alt: "",
     src: _ctx.sparklineUrl,
     width: _ctx.width,
-    height: _ctx.height
-  }, null, 8, Sparklinevue_type_template_id_6902c51a_hoisted_1);
+    height: _ctx.height,
+    style: Object(external_commonjs_vue_commonjs2_vue_root_Vue_["normalizeStyle"])(_ctx.sizeStyle),
+    onLoad: _cache[0] || (_cache[0] = $event => _ctx.hasLoaded = true),
+    onError: _cache[1] || (_cache[1] = $event => _ctx.hasLoaded = true)
+  }, null, 44, Sparklinevue_type_template_id_557855d1_hoisted_1);
 }
-// CONCATENATED MODULE: ./plugins/CoreHome/vue/src/Sparkline/Sparkline.vue?vue&type=template&id=6902c51a
+// CONCATENATED MODULE: ./plugins/CoreHome/vue/src/Sparkline/Sparkline.vue?vue&type=template&id=557855d1
 
 // CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-typescript/node_modules/cache-loader/dist/cjs.js??ref--15-0!./node_modules/babel-loader/lib!./node_modules/@vue/cli-plugin-typescript/node_modules/ts-loader??ref--15-2!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/Sparkline/Sparkline.vue?vue&type=script&lang=ts
 
@@ -12093,10 +12448,15 @@ function Sparklinevue_type_template_id_6902c51a_render(_ctx, _cache, $props, $se
     width: Number,
     height: Number
   },
+  // So a parent can show its own placeholder while an image is loading. Only changes are emitted,
+  // not the initial `true` — a parent that cares starts out in its loading state anyway.
+  emits: ['loadingChange'],
   data() {
     return {
       isWidget: false,
-      themeMode: Matomo_Matomo.getThemeMode()
+      themeMode: Matomo_Matomo.getThemeMode(),
+      // False while an image is on its way, so a parent can show a placeholder instead.
+      hasLoaded: false
     };
   },
   mounted() {
@@ -12106,7 +12466,29 @@ function Sparklinevue_type_template_id_6902c51a_render(_ctx, _cache, $props, $se
   beforeUnmount() {
     window.removeEventListener('themeModeChange', this.onThemeModeChange);
   },
+  watch: {
+    // A new url means a new request, so go back to loading until it arrives. The browser keeps
+    // showing the current image until then, so nothing goes blank.
+    sparklineUrl() {
+      this.hasLoaded = false;
+    },
+    hasLoaded(value) {
+      this.$emit('loadingChange', !value);
+    }
+  },
   computed: {
+    // Draw the image at the size the props ask for. The width/height attributes alone can't do
+    // this, because any CSS rule beats them — including the 100x25 default in Sparkline.less.
+    sizeStyle() {
+      const {
+        width,
+        height
+      } = this;
+      return typeof width === 'number' && typeof height === 'number' ? {
+        width: `${width}px`,
+        height: `${height}px`
+      } : undefined;
+    },
     sparklineUrl() {
       const {
         seriesIndices,
@@ -12118,16 +12500,12 @@ function Sparklinevue_type_template_id_6902c51a_render(_ctx, _cache, $props, $se
         sparklineColors.lineColor = sparklineColors.lineColor.filter((c, index) => seriesIndices.indexOf(index) !== -1);
       }
       const colors = JSON.stringify(sparklineColors);
-      // The redesign lets sparklines be rendered server-side at a custom size; without it the
-      // width/height props only control the displayed size and the server uses its defaults.
-      // The width/height props are the displayed size; the PNG is rendered at twice that so it
-      // stays crisp on hi-DPI screens (matching the legacy 200x50-render / 100x25-display ratio).
-      const redesignEnabled = document.body.classList.contains('sparklines-redesign-enabled');
-      const sizeParams = redesignEnabled ? Object.assign(Object.assign({}, typeof this.width === 'number' ? {
+      // Ask for twice the displayed size, so the image stays sharp on hi-DPI screens.
+      const sizeParams = Object.assign(Object.assign({}, typeof this.width === 'number' ? {
         width: this.width * 2
       } : {}), typeof this.height === 'number' ? {
         height: this.height * 2
-      } : {}) : {};
+      } : {});
       const defaultParams = Object.assign(Object.assign({
         forceView: '1',
         viewDataTable: 'sparkline',
@@ -12179,7 +12557,7 @@ function Sparklinevue_type_template_id_6902c51a_render(_ctx, _cache, $props, $se
 
 
 
-Sparklinevue_type_script_lang_ts.render = Sparklinevue_type_template_id_6902c51a_render
+Sparklinevue_type_script_lang_ts.render = Sparklinevue_type_template_id_557855d1_render
 
 /* harmony default export */ var Sparkline = (Sparklinevue_type_script_lang_ts);
 // CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-babel/node_modules/cache-loader/dist/cjs.js??ref--13-0!./node_modules/@vue/cli-plugin-babel/node_modules/thread-loader/dist/cjs.js!./node_modules/babel-loader/lib!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist/templateLoader.js??ref--6!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/Progressbar/Progressbar.vue?vue&type=template&id=f800d6ec
@@ -12506,42 +12884,42 @@ function Passthroughvue_type_template_id_31c1d52c_render(_ctx, _cache, $props, $
 Passthroughvue_type_script_lang_ts.render = Passthroughvue_type_template_id_31c1d52c_render
 
 /* harmony default export */ var Passthrough = (Passthroughvue_type_script_lang_ts);
-// CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-babel/node_modules/cache-loader/dist/cjs.js??ref--13-0!./node_modules/@vue/cli-plugin-babel/node_modules/thread-loader/dist/cjs.js!./node_modules/babel-loader/lib!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist/templateLoader.js??ref--6!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/DataTable/DataTableActions.vue?vue&type=template&id=bc24b602
+// CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-babel/node_modules/cache-loader/dist/cjs.js??ref--13-0!./node_modules/@vue/cli-plugin-babel/node_modules/thread-loader/dist/cjs.js!./node_modules/babel-loader/lib!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist/templateLoader.js??ref--6!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/DataTable/DataTableActions.vue?vue&type=template&id=f7354c34
 
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_1 = {
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_1 = {
   key: 0
 };
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_2 = ["data-target", "title"];
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_3 = /*#__PURE__*/Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", {
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_2 = ["data-target", "title"];
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_3 = /*#__PURE__*/Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", {
   class: "icon-configure"
 }, null, -1);
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_4 = [DataTableActionsvue_type_template_id_bc24b602_hoisted_3];
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_5 = ["data-target"];
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_6 = ["title"];
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_7 = ["title", "src"];
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_8 = ["id"];
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_9 = ["data-footer-icon-id"];
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_10 = ["title"];
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_11 = ["title", "src"];
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_12 = {
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_4 = [DataTableActionsvue_type_template_id_f7354c34_hoisted_3];
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_5 = ["data-target"];
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_6 = ["title"];
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_7 = ["title", "src"];
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_8 = ["id"];
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_9 = ["data-footer-icon-id"];
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_10 = ["title"];
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_11 = ["title", "src"];
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_12 = {
   key: 2
 };
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_13 = /*#__PURE__*/Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("li", {
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_13 = /*#__PURE__*/Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("li", {
   class: "divider"
 }, null, -1);
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_14 = /*#__PURE__*/Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("li", {
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_14 = /*#__PURE__*/Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("li", {
   class: "divider"
 }, null, -1);
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_15 = ["title"];
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_16 = /*#__PURE__*/Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", {
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_15 = ["title"];
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_16 = /*#__PURE__*/Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", {
   class: "icon-export"
 }, null, -1);
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_17 = [DataTableActionsvue_type_template_id_bc24b602_hoisted_16];
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_18 = ["title"];
-const DataTableActionsvue_type_template_id_bc24b602_hoisted_19 = /*#__PURE__*/Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", {
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_17 = [DataTableActionsvue_type_template_id_f7354c34_hoisted_16];
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_18 = ["title"];
+const DataTableActionsvue_type_template_id_f7354c34_hoisted_19 = /*#__PURE__*/Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", {
   class: "icon-image"
 }, null, -1);
-const _hoisted_20 = [DataTableActionsvue_type_template_id_bc24b602_hoisted_19];
+const _hoisted_20 = [DataTableActionsvue_type_template_id_f7354c34_hoisted_19];
 const _hoisted_21 = ["title"];
 const _hoisted_22 = /*#__PURE__*/Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", {
   class: "icon-annotation"
@@ -12576,25 +12954,29 @@ const _hoisted_38 = ["innerHTML"];
 const _hoisted_39 = {
   key: 4
 };
-const _hoisted_40 = ["innerHTML"];
+const _hoisted_40 = ["aria-label", "innerHTML"];
 const _hoisted_41 = {
   key: 5
 };
 const _hoisted_42 = ["innerHTML"];
-const _hoisted_43 = ["title", "data-target"];
-const _hoisted_44 = /*#__PURE__*/Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", {
+const _hoisted_43 = {
+  key: 6
+};
+const _hoisted_44 = ["innerHTML"];
+const _hoisted_45 = ["title", "data-target"];
+const _hoisted_46 = /*#__PURE__*/Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", {
   class: "icon-calendar"
 }, null, -1);
-const _hoisted_45 = {
+const _hoisted_47 = {
   class: "periodName"
 };
-const _hoisted_46 = ["id"];
-const _hoisted_47 = ["data-period"];
-function DataTableActionsvue_type_template_id_bc24b602_render(_ctx, _cache, $props, $setup, $data, $options) {
+const _hoisted_48 = ["id"];
+const _hoisted_49 = ["data-period"];
+function DataTableActionsvue_type_template_id_f7354c34_render(_ctx, _cache, $props, $setup, $data, $options) {
   const _component_Passthrough = Object(external_commonjs_vue_commonjs2_vue_root_Vue_["resolveComponent"])("Passthrough");
   const _directive_dropdown_button = Object(external_commonjs_vue_commonjs2_vue_root_Vue_["resolveDirective"])("dropdown-button");
   const _directive_report_export = Object(external_commonjs_vue_commonjs2_vue_root_Vue_["resolveDirective"])("report-export");
-  return _ctx.showFooter && _ctx.showFooterIcons ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("div", DataTableActionsvue_type_template_id_bc24b602_hoisted_1, [_ctx.hasConfigItems && (_ctx.isAnyConfigureIconHighlighted || _ctx.isTableView) ? Object(external_commonjs_vue_commonjs2_vue_root_Vue_["withDirectives"])((Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("a", {
+  return _ctx.showFooter && _ctx.showFooterIcons ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("div", DataTableActionsvue_type_template_id_f7354c34_hoisted_1, [_ctx.hasConfigItems && (_ctx.isAnyConfigureIconHighlighted || _ctx.isTableView) ? Object(external_commonjs_vue_commonjs2_vue_root_Vue_["withDirectives"])((Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("a", {
     key: 0,
     class: Object(external_commonjs_vue_commonjs2_vue_root_Vue_["normalizeClass"])(["dropdown-button dropdownConfigureIcon dataTableAction", {
       highlighted: _ctx.isAnyConfigureIconHighlighted
@@ -12606,7 +12988,7 @@ function DataTableActionsvue_type_template_id_bc24b602_render(_ctx, _cache, $pro
     style: {
       "margin-right": "3.5px"
     }
-  }, DataTableActionsvue_type_template_id_bc24b602_hoisted_4, 10, DataTableActionsvue_type_template_id_bc24b602_hoisted_2)), [[_directive_dropdown_button]]) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.hasFooterIconsToShow ? Object(external_commonjs_vue_commonjs2_vue_root_Vue_["withDirectives"])((Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("a", {
+  }, DataTableActionsvue_type_template_id_f7354c34_hoisted_4, 10, DataTableActionsvue_type_template_id_f7354c34_hoisted_2)), [[_directive_dropdown_button]]) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.hasFooterIconsToShow ? Object(external_commonjs_vue_commonjs2_vue_root_Vue_["withDirectives"])((Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("a", {
     key: 1,
     class: "dropdown-button dataTableAction activateVisualizationSelection",
     href: "",
@@ -12619,13 +13001,13 @@ function DataTableActionsvue_type_template_id_bc24b602_render(_ctx, _cache, $pro
     key: 0,
     title: _ctx.translate('CoreHome_ChangeVisualization'),
     class: Object(external_commonjs_vue_commonjs2_vue_root_Vue_["normalizeClass"])(_ctx.activeFooterIcon)
-  }, null, 10, DataTableActionsvue_type_template_id_bc24b602_hoisted_6)) : (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("img", {
+  }, null, 10, DataTableActionsvue_type_template_id_f7354c34_hoisted_6)) : (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("img", {
     key: 1,
     title: _ctx.translate('CoreHome_ChangeVisualization'),
     width: "16",
     height: "16",
     src: _ctx.activeFooterIcon
-  }, null, 8, DataTableActionsvue_type_template_id_bc24b602_hoisted_7))], 8, DataTableActionsvue_type_template_id_bc24b602_hoisted_5)), [[_directive_dropdown_button]]) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.showFooterIcons ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("ul", {
+  }, null, 8, DataTableActionsvue_type_template_id_f7354c34_hoisted_7))], 8, DataTableActionsvue_type_template_id_f7354c34_hoisted_5)), [[_directive_dropdown_button]]) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.showFooterIcons ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("ul", {
     key: 2,
     id: `dropdownVisualizations${_ctx.randomIdForDropdown}`,
     class: "dropdown-content dataTableFooterIcons"
@@ -12647,7 +13029,7 @@ function DataTableActionsvue_type_template_id_bc24b602_render(_ctx, _cache, $pro
           style: {
             "margin-right": "5.5px"
           }
-        }, null, 10, DataTableActionsvue_type_template_id_bc24b602_hoisted_10)) : (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("img", {
+        }, null, 10, DataTableActionsvue_type_template_id_f7354c34_hoisted_10)) : (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("img", {
           key: 1,
           width: "16",
           height: "16",
@@ -12656,11 +13038,11 @@ function DataTableActionsvue_type_template_id_bc24b602_render(_ctx, _cache, $pro
           style: {
             "margin-right": "5.5px"
           }
-        }, null, 8, DataTableActionsvue_type_template_id_bc24b602_hoisted_11)), footerIcon.title ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("span", DataTableActionsvue_type_template_id_bc24b602_hoisted_12, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(footerIcon.title), 1)) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true)], 10, DataTableActionsvue_type_template_id_bc24b602_hoisted_9)]);
-      }), 128)), DataTableActionsvue_type_template_id_bc24b602_hoisted_13]),
+        }, null, 8, DataTableActionsvue_type_template_id_f7354c34_hoisted_11)), footerIcon.title ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("span", DataTableActionsvue_type_template_id_f7354c34_hoisted_12, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(footerIcon.title), 1)) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true)], 10, DataTableActionsvue_type_template_id_f7354c34_hoisted_9)]);
+      }), 128)), DataTableActionsvue_type_template_id_f7354c34_hoisted_13]),
       _: 2
     }, 1024);
-  }), 128)), DataTableActionsvue_type_template_id_bc24b602_hoisted_14], 8, DataTableActionsvue_type_template_id_bc24b602_hoisted_8)) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.showExport ? Object(external_commonjs_vue_commonjs2_vue_root_Vue_["withDirectives"])((Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("a", {
+  }), 128)), DataTableActionsvue_type_template_id_f7354c34_hoisted_14], 8, DataTableActionsvue_type_template_id_f7354c34_hoisted_8)) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.showExport ? Object(external_commonjs_vue_commonjs2_vue_root_Vue_["withDirectives"])((Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("a", {
     key: 3,
     class: "dataTableAction activateExportSelection",
     title: _ctx.translate('General_ExportThisReport'),
@@ -12669,7 +13051,7 @@ function DataTableActionsvue_type_template_id_bc24b602_render(_ctx, _cache, $pro
       "margin-right": "3.5px"
     },
     onClick: _cache[2] || (_cache[2] = Object(external_commonjs_vue_commonjs2_vue_root_Vue_["withModifiers"])(() => {}, ["prevent"]))
-  }, DataTableActionsvue_type_template_id_bc24b602_hoisted_17, 8, DataTableActionsvue_type_template_id_bc24b602_hoisted_15)), [[_directive_report_export, {
+  }, DataTableActionsvue_type_template_id_f7354c34_hoisted_17, 8, DataTableActionsvue_type_template_id_f7354c34_hoisted_15)), [[_directive_report_export, {
     reportTitle: _ctx.reportTitle,
     requestParams: _ctx.requestParams,
     apiMethod: _ctx.apiMethodToRequestDataTable,
@@ -12686,7 +13068,7 @@ function DataTableActionsvue_type_template_id_bc24b602_render(_ctx, _cache, $pro
     style: {
       "margin-right": "3.5px"
     }
-  }, _hoisted_20, 8, DataTableActionsvue_type_template_id_bc24b602_hoisted_18)) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.showAnnotations ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("a", {
+  }, _hoisted_20, 8, DataTableActionsvue_type_template_id_f7354c34_hoisted_18)) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.showAnnotations ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("a", {
     key: 5,
     class: "dataTableAction annotationView",
     href: "",
@@ -12749,20 +13131,24 @@ function DataTableActionsvue_type_template_id_bc24b602_render(_ctx, _cache, $pro
   }, null, 8, _hoisted_36)])) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.showTotalsConfigItem ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("li", _hoisted_37, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", {
     class: "configItem dataTableShowTotalsRow",
     innerHTML: _ctx.$sanitize(_ctx.keepTotalsRowText)
-  }, null, 8, _hoisted_38)])) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.showExcludeLowPopulation ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("li", _hoisted_39, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", {
+  }, null, 8, _hoisted_38)])) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.showPercentageValuesConfigItem ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("li", _hoisted_39, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", {
+    class: "configItem dataTableShowPercentageValues",
+    "aria-label": _ctx.percentageValuesLabel,
+    innerHTML: _ctx.$sanitize(_ctx.percentageValuesText)
+  }, null, 8, _hoisted_40)])) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.showExcludeLowPopulation ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("li", _hoisted_41, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", {
     class: "configItem dataTableExcludeLowPopulation",
     innerHTML: _ctx.$sanitize(_ctx.excludeLowPopText)
-  }, null, 8, _hoisted_40)])) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.showPivotBySubtable ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("li", _hoisted_41, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", {
+  }, null, 8, _hoisted_42)])) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.showPivotBySubtable ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("li", _hoisted_43, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", {
     class: "configItem dataTablePivotBySubtable",
     innerHTML: _ctx.$sanitize(_ctx.pivotByText)
-  }, null, 8, _hoisted_42)])) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true)], 8, _hoisted_30), _ctx.showPeriods ? Object(external_commonjs_vue_commonjs2_vue_root_Vue_["withDirectives"])((Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("a", {
+  }, null, 8, _hoisted_44)])) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true)], 8, _hoisted_30), _ctx.showPeriods ? Object(external_commonjs_vue_commonjs2_vue_root_Vue_["withDirectives"])((Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("a", {
     key: 7,
     class: "dropdown-button dataTableAction activatePeriodsSelection",
     href: "",
     onClick: _cache[7] || (_cache[7] = Object(external_commonjs_vue_commonjs2_vue_root_Vue_["withModifiers"])(() => {}, ["prevent"])),
     title: _ctx.translate('CoreHome_ChangePeriod'),
     "data-target": `dropdownPeriods${_ctx.randomIdForDropdown}`
-  }, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", null, [_hoisted_44, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", _hoisted_45, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(_ctx.translations[_ctx.clientSideParameters.period] || _ctx.clientSideParameters.period), 1)])], 8, _hoisted_43)), [[_directive_dropdown_button]]) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.showPeriods ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("ul", {
+  }, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("div", null, [_hoisted_46, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", _hoisted_47, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(_ctx.translations[_ctx.clientSideParameters.period] || _ctx.clientSideParameters.period), 1)])], 8, _hoisted_45)), [[_directive_dropdown_button]]) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true), _ctx.showPeriods ? (Object(external_commonjs_vue_commonjs2_vue_root_Vue_["openBlock"])(), Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementBlock"])("ul", {
     key: 8,
     id: `dropdownPeriods${_ctx.randomIdForDropdown}`,
     class: "dropdown-content dataTablePeriods"
@@ -12772,10 +13158,10 @@ function DataTableActionsvue_type_template_id_bc24b602_render(_ctx, _cache, $pro
     }, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("a", {
       "data-period": selectablePeriod,
       class: Object(external_commonjs_vue_commonjs2_vue_root_Vue_["normalizeClass"])(`tableIcon ${_ctx.clientSideParameters.period === selectablePeriod ? 'activeIcon' : ''}`)
-    }, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", null, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(_ctx.translations[selectablePeriod] || selectablePeriod), 1)], 10, _hoisted_47)]);
-  }), 128))], 8, _hoisted_46)) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true)])) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true);
+    }, [Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createElementVNode"])("span", null, Object(external_commonjs_vue_commonjs2_vue_root_Vue_["toDisplayString"])(_ctx.translations[selectablePeriod] || selectablePeriod), 1)], 10, _hoisted_49)]);
+  }), 128))], 8, _hoisted_48)) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true)])) : Object(external_commonjs_vue_commonjs2_vue_root_Vue_["createCommentVNode"])("", true);
 }
-// CONCATENATED MODULE: ./plugins/CoreHome/vue/src/DataTable/DataTableActions.vue?vue&type=template&id=bc24b602
+// CONCATENATED MODULE: ./plugins/CoreHome/vue/src/DataTable/DataTableActions.vue?vue&type=template&id=f7354c34
 
 // CONCATENATED MODULE: ./plugins/CoreHome/vue/src/DataTable/DataTableActions.utils.ts
 /*!
@@ -12829,6 +13215,7 @@ function getToggledIconText(toggled, textToggled, textUntoggled) {
     showSearch: Boolean,
     showFlattenTable: Boolean,
     reportSupportsFlatten: Boolean,
+    reportSupportsPercentageValues: Boolean,
     exportSupportsFlatten: Boolean,
     footerIcons: {
       type: Array,
@@ -12950,8 +13337,11 @@ function getToggledIconText(toggled, textToggled, textUntoggled) {
     showTotalsConfigItem() {
       return !this.isDataTableEmpty && this.showTotalsRow;
     },
+    showPercentageValuesConfigItem() {
+      return !this.isDataTableEmpty && this.reportSupportsPercentageValues;
+    },
     hasConfigItems() {
-      return this.showFlattenTable || this.showDimensionsConfigItem || this.showFlatConfigItem || this.showTotalsConfigItem || this.showExcludeLowPopulation || this.showPivotBySubtable;
+      return this.showFlattenTable || this.showDimensionsConfigItem || this.showFlatConfigItem || this.showTotalsConfigItem || this.showExcludeLowPopulation || this.showPivotBySubtable || this.showPercentageValuesConfigItem;
     },
     flattenItemText() {
       const params = this.clientSideParameters;
@@ -12960,6 +13350,14 @@ function getToggledIconText(toggled, textToggled, textUntoggled) {
     keepTotalsRowText() {
       const params = this.clientSideParameters;
       return getToggledIconText(isBooleanLikeSet(params.keep_totals_row), 'CoreHome_RemoveTotalsRowDataTable', 'CoreHome_AddTotalsRowDataTable');
+    },
+    percentageValuesText() {
+      const params = this.clientSideParameters;
+      return getToggledIconText(isBooleanLikeSet(params.show_percentage_values), 'CoreHome_ShowAbsoluteValuesDataTable', 'CoreHome_ShowPercentageValuesDataTable');
+    },
+    percentageValuesLabel() {
+      const params = this.clientSideParameters;
+      return isBooleanLikeSet(params.show_percentage_values) ? translate('CoreHome_ShowAbsoluteValues') : translate('CoreHome_ShowPercentageValues');
     },
     includeAggregateRowsText() {
       const params = this.clientSideParameters;
@@ -12982,7 +13380,7 @@ function getToggledIconText(toggled, textToggled, textUntoggled) {
     },
     isAnyConfigureIconHighlighted() {
       const params = this.clientSideParameters;
-      return isBooleanLikeSet(params.flat) || isBooleanLikeSet(params.keep_totals_row) || isBooleanLikeSet(params.include_aggregate_rows) || isBooleanLikeSet(params.show_dimensions) || isBooleanLikeSet(params.pivotBy) || isBooleanLikeSet(params.enable_filter_excludelowpop);
+      return isBooleanLikeSet(params.flat) || isBooleanLikeSet(params.keep_totals_row) || isBooleanLikeSet(params.include_aggregate_rows) || isBooleanLikeSet(params.show_dimensions) || isBooleanLikeSet(params.pivotBy) || isBooleanLikeSet(params.enable_filter_excludelowpop) || isBooleanLikeSet(params.show_percentage_values);
     },
     isTableView() {
       return this.viewDataTable === 'table' || this.viewDataTable === 'tableAllColumns' || this.viewDataTable === 'tableGoals';
@@ -12995,7 +13393,7 @@ function getToggledIconText(toggled, textToggled, textUntoggled) {
 
 
 
-DataTableActionsvue_type_script_lang_ts.render = DataTableActionsvue_type_template_id_bc24b602_render
+DataTableActionsvue_type_script_lang_ts.render = DataTableActionsvue_type_template_id_f7354c34_render
 
 /* harmony default export */ var DataTableActions = (DataTableActionsvue_type_script_lang_ts);
 // CONCATENATED MODULE: ./node_modules/@vue/cli-plugin-babel/node_modules/cache-loader/dist/cjs.js??ref--13-0!./node_modules/@vue/cli-plugin-babel/node_modules/thread-loader/dist/cjs.js!./node_modules/babel-loader/lib!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist/templateLoader.js??ref--6!./node_modules/@vue/cli-service/node_modules/cache-loader/dist/cjs.js??ref--1-0!./node_modules/@vue/cli-service/node_modules/vue-loader-v16/dist??ref--1-1!./plugins/CoreHome/vue/src/VersionInfoHeaderMessage/VersionInfoHeaderMessage.vue?vue&type=template&id=23661bee
@@ -14105,6 +14503,10 @@ class EntityDuplicatorStore_EntityDuplicatorStore {
  * @link    https://matomo.org
  * @license https://www.gnu.org/licenses/gpl-3.0.html GPL v3 or later
  */
+
+
+
+
 
 
 

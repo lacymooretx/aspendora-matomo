@@ -1,7 +1,7 @@
 # Aspendora Matomo — deploy (Matomo fork)
 
 Self-hosted analytics for aspendora.com properties. Fork of Matomo (`upstream` = matomo-org/matomo
-— NOT `matomo/matomo`, that's a squatter repo), branch `aspendora` based on stable **5.12.0**.
+— NOT `matomo/matomo`, that's a squatter repo), branch `aspendora` based on stable **5.14.0** (merged up from 5.12.0 on 2026-10-21).
 Built as a **custom image from source** so our changes ship. Runs at https://analytics.aspendora.com.
 
 ## What this is
@@ -25,8 +25,10 @@ copies them back into any path our checkout left empty:
 | `misc/log-analytics` | server-log import script absent |
 
 The restore is skip-if-populated, so initializing or vendoring any of these in the fork just takes
-over. Keep the `FROM matomo:5-apache` tag on the same Matomo version as the fork base (5.12.0) —
-that's what makes borrowing these assets safe.
+over. The paths come from the Dockerfile's `assets` stage (`FROM matomo:<X.Y.Z>-apache`), which
+must stay on the same Matomo version as the fork base (currently 5.14.0) — that's what makes
+borrowing these assets safe. The runtime stage is the floating `matomo:5-apache` (PHP/Apache
+security rebuilds); its own Matomo code is discarded.
 
 ## Branding (white label)
 The instance ships as **Aspendora Analytics**. Two plugins own this, and they're separable:

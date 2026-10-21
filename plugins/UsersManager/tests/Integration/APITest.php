@@ -1275,6 +1275,107 @@ class APITest extends IntegrationTestCase
         }
     }
 
+    public function testSetUserAccessCannotSetAdminWithoutPasswordInSessionScope()
+    {
+        $this->expectException(\Exception::class);
+        $this->expectExceptionMessage('UsersManager_ConfirmWithReAuthentication');
+
+        $_GET['token_auth'] = 'anyToken';
+        $_GET['force_api_session'] = 1;
+        try {
+            $this->api->setUserAccess($this->login, Admin::ID, [1]);
+        } finally {
+            unset($_GET['token_auth']);
+            unset($_GET['force_api_session']);
+        }
+    }
+
+    public function testSetUserAccessCannotSetAdminWithIncorrectPasswordInSessionScope()
+    {
+        $this->expectException(\Exception::class);
+        $this->expectExceptionMessage('UsersManager_CurrentPasswordNotCorrect');
+
+        $_GET['token_auth'] = 'anyToken';
+        $_GET['force_api_session'] = 1;
+        try {
+            $this->api->setUserAccess($this->login, Admin::ID, [1], 'wrongPassword');
+        } finally {
+            unset($_GET['token_auth']);
+            unset($_GET['force_api_session']);
+        }
+    }
+
+    public function testSetUserAccessCannotSetAdminAsArrayWithoutPasswordInSessionScope()
+    {
+        $this->expectException(\Exception::class);
+        $this->expectExceptionMessage('UsersManager_ConfirmWithReAuthentication');
+
+        $_GET['token_auth'] = 'anyToken';
+        $_GET['force_api_session'] = 1;
+        try {
+            $this->api->setUserAccess($this->login, [Admin::ID, TestCap2::ID], [1]);
+        } finally {
+            unset($_GET['token_auth']);
+            unset($_GET['force_api_session']);
+        }
+    }
+
+    public function testSetUserAccessSetsAdminAsArrayWithCorrectPasswordInSessionScope()
+    {
+        $password = $this->createCurrentUser();
+
+        $_GET['token_auth'] = 'anyToken';
+        $_GET['force_api_session'] = 1;
+        try {
+            $this->api->setUserAccess($this->login, [Admin::ID, TestCap2::ID], [1], $password);
+        } finally {
+            unset($_GET['token_auth']);
+            unset($_GET['force_api_session']);
+        }
+
+        // TestCap2 is included in the admin role, so only the admin role is stored
+        self::assertEquals([Admin::ID], $this->getAccessInSite($this->login, 1));
+    }
+
+    public function testSetUserAccessSetsAdminWithCorrectPasswordInSessionScope()
+    {
+        $password = $this->createCurrentUser();
+
+        $_GET['token_auth'] = 'anyToken';
+        $_GET['force_api_session'] = 1;
+        try {
+            $this->api->setUserAccess($this->login, Admin::ID, [1], $password);
+        } finally {
+            unset($_GET['token_auth']);
+            unset($_GET['force_api_session']);
+        }
+
+        self::assertEquals([Admin::ID], $this->getAccessInSite($this->login, 1));
+    }
+
+    public function testSetUserAccessSetsAdminWithoutPasswordWhenNotInSessionScope()
+    {
+        $this->api->setUserAccess($this->login, Admin::ID, [1]);
+
+        self::assertEquals([Admin::ID], $this->getAccessInSite($this->login, 1));
+    }
+
+    public function testSetUserAccessSetsViewWithoutPasswordInSessionScope()
+    {
+        // the re-authentication requirement must not over-trigger: granting a non-admin role to a regular
+        // user in the session scope still works without a password confirmation
+        $_GET['token_auth'] = 'anyToken';
+        $_GET['force_api_session'] = 1;
+        try {
+            $this->api->setUserAccess($this->login, View::ID, [1]);
+        } finally {
+            unset($_GET['token_auth']);
+            unset($_GET['force_api_session']);
+        }
+
+        self::assertEquals([View::ID], $this->getAccessInSite($this->login, 1));
+    }
+
     public function testAddUserDoesNotRequirePasswordWhenPostSessionFlagIsZeroEvenIfGetFlagIsOne()
     {
         $_GET['force_api_session'] = 1;
@@ -1610,6 +1711,27 @@ class APITest extends IntegrationTestCase
         self::assertTrue($user);
     }
 
+    public function testGenerateInviteLinkRejectsAlreadyActiveUser()
+    {
+        // an account that has already accepted its invitation is not pending, so no invite link may be issued for it
+        $this->api->addUser('activeUser', 'password', 'activeUser@matomo.org');
+
+        self::expectException(\Exception::class);
+        self::expectExceptionMessage('UsersManager_ExceptionUserDoesNotExist');
+
+        $this->api->generateInviteLink('activeUser');
+    }
+
+    public function testResendInviteRejectsAlreadyActiveUser()
+    {
+        $this->api->addUser('activeUser', 'password', 'activeUser@matomo.org');
+
+        self::expectException(\Exception::class);
+        self::expectExceptionMessage('UsersManager_ExceptionUserDoesNotExist');
+
+        $this->api->resendInvite('activeUser');
+    }
+
     public function testInviteUserAsAdminForAnotherSiteDoesntWork()
     {
         self::expectException(\Exception::class);
@@ -1837,6 +1959,22 @@ class APITest extends IntegrationTestCase
         $this->setCurrentUser('adminUser2', 'admin', 1);
 
         $this->api->deleteUser('pendingLoginTest');
+    }
+
+    private function createCurrentUser()
+    {
+        $identity = FakeAccess::$identity;
+        FakeAccess::$identity = 'someOtherUser';
+
+        $password = 'testpwd';
+
+        try {
+            $this->api->addUser($identity, $password, 'currentuser@example.com');
+        } finally {
+            FakeAccess::$identity = $identity;
+        }
+
+        return $password;
     }
 
     private function getAccessInSite($login, $idSite)

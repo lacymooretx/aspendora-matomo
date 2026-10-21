@@ -1,4 +1,4 @@
-# Aspendora Matomo — custom image built from our fork (branch `aspendora`, based on 5.12.0).
+# Aspendora Matomo — custom image built from our fork (branch `aspendora`, based on 5.14.0).
 # Mirrors the aspendora-crm pattern: source overlaid onto the official runtime image so our
 # modifications ship.
 #
@@ -17,11 +17,13 @@ RUN composer install --no-dev --optimize-autoloader --no-interaction --ignore-pl
 # everything the release tarball ships from a submodule. Most visibly plugins/Morpheus/icons —
 # every browser/OS/device/country/plugin icon in the UI, which 404s and renders as a broken
 # image in the visitor log. Restore any bundled path our checkout left empty from an upstream
-# tree on the SAME Matomo version as the fork base (5.12.0) — the `assets` stage below.
+# tree on the SAME Matomo version as the fork base (5.14.0) — the `assets` stage below. Bump
+# this tag in the same commit as every upstream merge.
 # The runtime is the floating matomo:5-apache so PHP/Apache security rebuilds land; its own
-# Matomo code (newer than the fork) is discarded. 2026-10-21: 5-apache moved to Matomo 5.14.0
-# with PHP 8.4.27 (CVE-2026-109618/109619) while 5.12.0-apache stayed on 8.4.26.
-FROM matomo:5.12.0-apache AS assets
+# Matomo code is discarded (it may be newer than the fork). History: 2026-10-21 the fork was
+# on 5.12.0 while 5-apache moved to 5.14.0 with PHP 8.4.27 (CVE-2026-109618/109619), which is
+# why the separate assets stage exists; the fork was merged up to 5.14.0 the same day.
+FROM matomo:5.14.0-apache AS assets
 
 FROM matomo:5-apache
 RUN rm -rf /usr/src/matomo

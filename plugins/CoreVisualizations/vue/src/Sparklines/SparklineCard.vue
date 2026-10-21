@@ -12,36 +12,76 @@
     :data-graph-params="graphParamsAttr"
     :data-series-indices="seriesIndicesAttr"
   >
-    <!-- Segment header, set only in comparison mode (sparkline.title is null otherwise).
-         The seam for Phase 3 comparison bodies, which render under the same title. -->
+    <!-- Segment header, set only when comparing more than one segment (sparkline.title is null
+         otherwise). Dormant in the supported modes: no-comparison and single-segment date
+         comparison both leave it null; the date-comparison body renders its own metric title. -->
     <div
       v-if="sparkline.title"
       class="sparklineCard__title"
     >
       {{ sparkline.title }}
     </div>
+    <DateComparison
+      v-if="isComparison"
+      :sparkline="sparkline"
+    />
     <NoComparison
+      v-else
       :sparkline="sparkline"
       :all-metrics-documentation="allMetricsDocumentation"
     />
+    <!-- Both card bodies end with the sparkline, so the shell owns the single slot. Its measured
+         size is passed to Sparkline, which draws the image at exactly that size so CSS never has
+         to rescale it. The sparkline waits until the slot has been measured; a card in a hidden
+         tab measures 0 at first and shows the placeholder until it is visible. -->
+    <!-- The tooltip goes on the slot, not the image: the slot is there even while the image is
+         still loading. -->
+    <div
+      ref="sparklineSlot"
+      class="sparklineCard__sparkline"
+      :class="{ sparklineLoadingSkeleton: isSparklineLoading }"
+      :title="sparkline.tooltip || undefined"
+    >
+      <Sparkline
+        v-if="sparklineWidth > 0 && sparklineHeight > 0"
+        class="sparklineImg--fluid"
+        :class="{ 'sparklineImg--hidden': isSparklineLoading }"
+        :width="sparklineWidth"
+        :height="sparklineHeight"
+        :params="sparkline.url"
+        :series-indices="sparkline.seriesIndices"
+        @loading-change="isImageLoading = $event"
+      />
+    </div>
   </div>
 </template>
 
 <script lang="ts">
-import { computed, defineComponent, PropType } from 'vue';
-import { MatomoUrl } from 'CoreHome';
+import {
+  computed,
+  defineComponent,
+  PropType,
+  ref,
+} from 'vue';
+import { Sparkline } from 'CoreHome';
 import NoComparison from './NoComparison.vue';
+import DateComparison from './DateComparison.vue';
+import { sparklineGraphParamsAttr, sparklineSeriesIndicesAttr } from './sparklineDataAttrs';
+import useSparklineSlotSize from './useSparklineSlotSize';
 import { SparklineEntry } from './types';
 
 /**
  * Card shell: the frame around a sparkline body. Owns the legacy `.sparkline` wrapper and
- * its evolution-graph data attributes; delegates the content to a body component. Only the
- * no-comparison body exists today; Phase 3 adds the comparison body behind the same shell.
+ * its evolution-graph data attributes; delegates the content to a body component. Comparison
+ * entries carry seriesIndices (one per compared date), so they get the DateComparison body;
+ * everything else gets the no-comparison body.
  */
 export default defineComponent({
   name: 'SparklineCard',
   components: {
     NoComparison,
+    DateComparison,
+    Sparkline,
   },
   props: {
     sparkline: {
@@ -59,46 +99,40 @@ export default defineComponent({
     },
   },
   setup(props) {
-    // The legacy click-to-evolution wiring (window.initializeSparklines) reads these
-    // attributes off the .sparkline wrapper, so only emit them when populated.
-    const graphParamsAttr = computed(() => {
-      const { graphParams, url } = props.sparkline;
+    // Comparison entries set seriesIndices (one series per compared date); no-comparison entries
+    // leave it null. This picks the card body — only two-date comparison reaches the Vue grid.
+    const isComparison = computed(() => !!props.sparkline.seriesIndices?.length);
 
-      // Prefer explicit backend graphParams (set for comparison/segment sparklines).
-      if (graphParams && Object.keys(graphParams).length) {
-        return JSON.stringify(graphParams);
-      }
+    // The legacy click-to-evolution wiring (window.initializeSparklines) reads these attributes off
+    // the .sparkline wrapper. Shared with SegmentComparisonCard, which puts them on the card root.
+    const graphParamsAttr = computed(() => sparklineGraphParamsAttr(props.sparkline));
+    const seriesIndicesAttr = computed(() => sparklineSeriesIndicesAttr(props.sparkline));
 
-      // Otherwise derive the evolution-graph reload params from the sparkline url. The reused
-      // CoreHome Sparkline renders the image with `src` (no `data-src`), so the click handler's
-      // own url fallback (sparkline.js) can't read the columns off the img — we supply them here
-      // so data-graph-params is always populated. Mirrors the columns/rows/idGoal the legacy
-      // fallback would have parsed.
-      if (url) {
-        const parsed = MatomoUrl.parse(url.substring(url.indexOf('?') + 1));
-        const derived: Record<string, unknown> = {};
-        (['columns', 'rows', 'idGoal'] as const).forEach((key) => {
-          if (parsed[key]) {
-            derived[key] = parsed[key];
-          }
-        });
+    // Sparkline size, measured from the slot it will be drawn in.
+    const sparklineSlot = ref<HTMLElement | null>(null);
+    const {
+      width: sparklineWidth,
+      height: sparklineHeight,
+      isResizePending,
+    } = useSparklineSlotSize(sparklineSlot);
 
-        if (Object.keys(derived).length) {
-          return JSON.stringify(derived);
-        }
-      }
+    // Starts true so the placeholder also covers the time before the slot has been measured, when
+    // there is no image yet. Sparkline tells us about every change after that.
+    const isImageLoading = ref(true);
 
-      return null;
-    });
-
-    const seriesIndicesAttr = computed(() => {
-      const { seriesIndices } = props.sparkline;
-      return seriesIndices && seriesIndices.length ? JSON.stringify(seriesIndices) : null;
-    });
+    // A pending resize counts as loading too: the image on screen is about to be replaced, so the
+    // placeholder covers the swap rather than letting a stale-sized image sit there.
+    const isSparklineLoading = computed(() => isResizePending.value || isImageLoading.value);
 
     return {
+      isComparison,
       graphParamsAttr,
       seriesIndicesAttr,
+      sparklineSlot,
+      sparklineWidth,
+      sparklineHeight,
+      isImageLoading,
+      isSparklineLoading,
     };
   },
 });

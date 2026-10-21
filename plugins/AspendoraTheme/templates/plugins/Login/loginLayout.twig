@@ -1,12 +1,19 @@
 {# Aspendora white-label: core's login layout extends '@Morpheus/layout.twig' by name, which
    walks straight past this theme's layout override, so the sign-in page kept the Matomo title.
-   Identical to core except:
+   Based on core 5.14.0's refreshed login layout. Differences from core:
      - extends the unqualified 'layout.twig', so it picks up the branded <title>
+     - the logo sits in a navy top bar (core 5.12 style) rather than in the light primary column:
+       images/logo.svg is the brand's file for navy grounds (white wordmark), and core 5.14 puts
+       the logo on @theme-color-background-contrast, where the white wordmark would vanish.
+       `#loginPage nav` is still painted with @theme-color-header-background by core's login.less.
      - the logo links to this instance rather than matomo.org
+     - the "What's New" secondary column is not rendered: it lists Matomo product changes with
+       links to matomo.org on a teal Matomo-branded surface, on a public white-labelled page.
+       Without it the sign-in column has the page to itself (core does the same below 1040px).
 
-   useLargeLogo stays false on purpose: #loginPage nav is painted with
-   @theme-color-header-background (brand navy), so this needs the knocked-out header logo, not
-   the dark wordmark. #}
+   useLargeLogo stays false on purpose: this needs the knocked-out header logo, not the dark
+   wordmark. Re-diff against core's plugins/Login/templates/loginLayout.twig on every upstream
+   merge. #}
 {% extends 'layout.twig' %}
 
 {% block meta %}
@@ -23,8 +30,9 @@
 {% block pageDescription %}{{ 'General_OpenSourceWebAnalytics'|translate }}{% endblock %}
 
 {% set bodyId = 'loginPage' %}
-
-{% set colClass %}{{ colClassOverride|default('col s12 m6 l4') }}{% endset %}
+{# Appended rather than assigned: this runs after the extending template's own sets, so a
+   plain assignment would silently drop a body class the child asked for. #}
+{% set bodyClass = ('app-loginLayout ' ~ bodyClass|default(''))|trim %}
 
 {% block body %}
 
@@ -41,24 +49,29 @@
         </div>
     </nav>
 
-    <section class="loginSection row">
-        <div class="{{ colClass }}">
+    <div class="loginLayout">
+        <div class="loginLayout__primary">
+            <div class="loginLayout__content loginSection">
+                {# untrusted host warning #}
+                {% if (isValidHost is defined and invalidHostMessage is defined and isValidHost == false) %}
+                    {% include '@CoreHome/_warningInvalidHost.twig' %}
+                {% else %}
+                    {% block loginContent %}
+                    {% endblock %}
+                {% endif %}
+            </div>
 
-        {# untrusted host warning #}
-        {% if (isValidHost is defined and invalidHostMessage is defined and isValidHost == false) %}
-            {% include '@CoreHome/_warningInvalidHost.twig' %}
-        {% else %}
-            {% block loginContent %}
-            {% endblock %}
-        {% endif %}
+            {# The shared page footer sits outside this layout, so render its links under the form.
+               The parent's footer block is emptied below, so the event is still posted only once. #}
+            {% set footerLinks %}{{ postEvent('Template.pageFooter') }}{% endset %}
 
+            {% if footerLinks|trim is not empty %}
+                <div class="loginLayout__footerLinks">{{ footerLinks }}</div>
+            {% endif %}
         </div>
-
-        {% if showImageDiv is defined and imageToShow is defined %}
-        <div class="col l4 hide-on-med-and-down onboardingImage">
-            <img class="responsive-img" src="{{ imageToShow }}">
-        </div>
-        {% endif %}
-    </section>
+    </div>
 
 {% endblock %}
+
+{# Emptied because the layout above already renders the footer links. #}
+{% block pageFooter %}{% endblock %}

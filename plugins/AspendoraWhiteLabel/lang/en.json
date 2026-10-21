@@ -2,6 +2,15 @@
     "AspendoraWhiteLabel": {
         "WhiteLabel": "White Label"
     },
+    "AIProviders": {
+        "ConfigurationIntro": "Configure AI providers and default AI behavior in Aspendora.",
+        "DefaultCapabilityLevelHelp": "Choose the default capability Aspendora may use. Individual features can override this.",
+        "DefaultProviderHelp": "Connect providers and pick a default for Aspendora to use. Individual features may override this and choose their preferred connected provider.",
+        "ErrorEndpointManaged": "The endpoint for %1$s is set in the Aspendora server configuration, as \"%2$s\" in the [AIProviders] section. It cannot be changed on this page.",
+        "ErrorEndpointUrlManagedWithApiKey": "The API key for %1$s is set in the Aspendora server configuration, so its endpoint URL must be set there as well, as \"%2$s\" in the [AIProviders] section. It cannot be changed on this page.",
+        "PluginDescription": "Configure AI provider connections and default model settings used by Aspendora AI features.",
+        "UnexpectedError": "Unexpected error. Please check the Aspendora server logs."
+    },
     "API": {
         "GenerateVisits": "If you don't have data for today, you can generate some using the %1$s plugin by going to 'Development → Visitor Generator' in the administration area of Aspendora.",
         "LearnAboutCommonlyUsedTerms2": "Learn about commonly used terms to make the most of Aspendora analytics.",
@@ -104,12 +113,22 @@
         "BotDetected": "This User-Agent is detected as %1$s. Visits with this user agent will not be tracked in Aspendora by default.",
         "DeviceTypeReportDocumentation": "This report shows the types of devices your visitors were using. This report will always show all device types Aspendora is able to detect, even if there were no visits with a specific type."
     },
+    "Ecommerce": {
+        "EcommercePolicyRestrictedNoteConfig": "%1$s is enforced for every website in this Aspendora by a value in your configuration file. Ecommerce can stay enabled, but that policy restricts the ecommerce data Aspendora collects.",
+        "EcommercePolicyRestrictedNoteInstance": "%1$s is enforced for every website in this Aspendora. Ecommerce can stay enabled, but that policy restricts the ecommerce data Aspendora collects.",
+        "EcommercePolicyRestrictedNoteWebsite": "%1$s is enforced for this website. Ecommerce can stay enabled, but that policy restricts the ecommerce data Aspendora collects."
+    },
     "General": {
         "AboutPiwikX": "About Aspendora %s",
         "ArchivingInlineHelp": "For medium to high traffic websites, it is recommended to disable Aspendora archiving to trigger from the browser. Instead, we recommend that you setup a cron job to process Aspendora reports every hour.",
         "ArchivingTriggerDescription": "Recommended for larger Aspendora installs, you need to %1$ssetup a cron job%2$s to process the reports automatically.",
         "BackToPiwik": "Back to Aspendora",
         "ComplianceCNILDescription": "This table shows how specific Aspendora configuration settings align with %1$sCNIL guidance%2$s on consent-exempt audience measurement. It is provided for <b>informational purposes only</b> and does not constitute legal advice or guarantee full compliance. To rely on CNIL's consent exemption, <b>all</b> required configurations must be correctly implemented.<br/><br/><ul class='browser-default'><li>If a setting is marked <b>non-compliant</b>, the exemption conditions are not satisfied and valid user consent must be obtained.</li><li>If a setting is marked <b>unknown</b>, Aspendora cannot determine whether the requirement has been met; these items must be verified manually by you, the publisher/controller.</li></ul><br/>To assess your overall compliance make sure you consult your legal advisors for a definitive compliance assessment.<br/>Click %3$shere%4$s to access the Aspendora Self-Assessment, learn more about the CNIL criteria for consent-exempt analytics and understand how to configure Aspendora for CNIL exemption.",
+        "ComplianceCNILGranularDescription": "This table shows how specific Aspendora configuration settings align with %1$sCNIL guidance%2$s on consent-exempt audience measurement. It is provided for <b>informational purposes only</b> and does not constitute legal advice or guarantee full compliance. To rely on CNIL's consent exemption, <b>all</b> required configurations must be correctly implemented.<br/><br/>The status of each setting shows whether the requirement is currently met and whether enforcement has been enabled in this table. Use the toggles to choose which supported requirements Aspendora should enforce, then save to apply your changes.<br/><br/>%5$s<br/>To assess your overall compliance make sure you consult your legal advisors for a definitive compliance assessment.<br/>Click %3$shere%4$s to access the Aspendora Self-Assessment, learn more about the CNIL criteria for consent-exempt analytics and understand how to configure Aspendora for CNIL exemption.",
+        "ComplianceCNILUnknownSettingOptOutImpact": "Visitors can opt out of Aspendora tracking through the configured opt-out interface. Until the interface is added to the website, visitors do not have access to this opt-out mechanism.",
+        "ComplianceCNILUnknownSettingOptOutNotes": "A Aspendora opt-out interface must be manually configured and made available to visitors. %1$sLearn more%2$s.<br><br>This ensures visitors have a way to decline participation in audience measurement.",
+        "ComplianceStatusLegendCompliant": "<b>Compliant:</b> The requirement is already met because the relevant setting has been configured directly in Aspendora, rather than being enforced through this table.",
+        "ComplianceStatusLegendManual": "<b>Manual:</b> Aspendora cannot control or verify the requirement. It must be completed and checked outside this page.",
         "ConfigFileIsNotWritable": "The Aspendora configuration file %1$s is not writable, some of your changes might not be saved. %2$s Please change permissions of the config file to make it writable.",
         "ContinueToPiwik": "Continue to Aspendora",
         "CurrentlyUsingUnsecureHttp": "You are currently using Aspendora over unsecure HTTP. This can make your Aspendora vulnerable to security exploits. You may also be in breach of privacy laws, as some features including opt-out cookies will not work. We recommend you set up Aspendora to use SSL (HTTPS) for improved security.",
@@ -141,6 +160,8 @@
         "StatisticsAreNotRecorded": "Aspendora Visitor Tracking is currently disabled! Re-enable tracking by setting record_statistics = 1 in your config/config.ini.php file.",
         "ThankYouForUsingMatomo": "Thank you for using Aspendora",
         "TheMatomoTeam": "The Aspendora Team",
+        "ThirdPartyCookieSettingImpact": "Aspendora cannot use third-party cookies for cross-site visitor recognition. Visitor identifiers remain limited to the current website or first-party cookie scope.",
+        "ThirdPartyCookieSettingWhatItDoes": "Third-party cookies are disabled. Aspendora uses first-party cookies so that cookie-based visitor identifiers remain limited to the website that created them.<br><br>This prevents cookie-based identification of visitors across unrelated websites.",
         "UseSSLInstall": "We recommend using Aspendora over secure SSL connections only. Please %1$sclick here continue the installation process over SSL%2$s.",
         "WarningDevelopmentModeOnButNotGitInstalled": "You are currently using Aspendora in development mode, but it was not installed through git. It's not recommended to use Aspendora in development mode in production environment.",
         "WarningFileIntegrityNoManifestDeployingFromGit": "If you are deploying Aspendora from Git, this message is normal.",
@@ -190,6 +211,7 @@
         "PasswordResetCancelEmailSubject": "Your Aspendora account has been secured",
         "PasswordResetEmail1": "We received a request to reset the password for your Aspendora account from the IP address %1$s. If you initiated this request, you can reset your password by clicking the link below:",
         "PasswordResetEmailSubject": "Reset your Aspendora account password",
+        "SignInIntro": "Welcome back to Aspendora, your privacy-first analytics platform.",
         "SuspiciousLoginAttemptsInLastHourEmail1": "A suspiciously high number of login attempts was made on your Aspendora account the last hour. Specifically %1$s login attempts from %2$s distinct IP addresses. Someone may be trying to break into your account.",
         "SuspiciousLoginAttemptsInLastHourEmail5": "Set up a list of IP addresses to never block if your Aspendora has a limited set of users or IPs users access it from. %1$sRead the docs for more info.%2$s"
     },
@@ -229,6 +251,7 @@
         "AwarenessDocumentationDesc3": "Make your team aware that you are using Aspendora Analytics and %1$swhat data is being collected by your analytics platform%2$s.",
         "AwarenessDocumentationDesc4": "Document your use of Aspendora within your %1$sinformation asset register%2$s.",
         "ComplianceCNILDescription": "This table provides an indication of whether certain settings align with CNIL guidance. It does not guarantee full legal compliance. To qualify for the consent exemption under CNIL rules, all required configurations must be implemented. If any setting is shown as “Non-Compliant,” the exemption conditions are not met, and consent must be obtained from users. If any setting is shown as “Unknown” Aspendora cannot determine whether this requirement has been implemented. In such cases, these measures must be manually verified.",
+        "ComplianceEnforceAllDescription": "Using this option turns on every switch below; the changes only take effect once you review and save them. You can keep the ones that fit and turn the rest back off before saving. Note that some conditions require changes to your implementation outside the Aspendora environment.",
         "ComplianceEnforceCheckboxHelp": "Enabling this option will automatically apply supported configuration changes within Aspendora. <br/><br/>Note that some conditions require changes to the Customer's implementation outside the Aspendora environment.<br/>These elements are not controlled or verified through this UI.",
         "ConsentManagementPlatformsIntro": "Aspendora supports integration with popular Consent Management Platforms (CMPs):",
         "ConsentManagementPlatformsOutro": "If you do not use one of the above consent managers, you can implement %1$stracking with consent using the Aspendora JavaScript API%2$s.",
@@ -257,6 +280,10 @@
         "OptOutExplanationIntro": "This code will create a section where your visitors can opt-out of Aspendora tracking by setting an opt-out cookie in their web browser. See below (or %1$sclick here%2$s) to view the content that will be displayed.",
         "OptOutUseTracker": "Use the Aspendora tracker code to set the opt out",
         "PluginDescription": "Increase Privacy for your users and make your Aspendora instance privacy compliant with your local legislation.",
+        "PolicyControlledSettingConstrainedConfig": "%1$s is enforced for every website in this Aspendora by a value in your configuration file. This setting shows the value currently in effect, and only values that stay compliant with that policy can be selected.",
+        "PolicyControlledSettingConstrainedInstance": "%1$s is enforced for every website in this Aspendora. This setting shows the value currently in effect, and only values that stay compliant with that policy can be selected.",
+        "PolicyControlledSettingLockedConfig": "%1$s is enforced for every website in this Aspendora by a value in your configuration file. This setting shows the value that policy requires and cannot be changed from the user interface.",
+        "PolicyControlledSettingLockedInstance": "%1$s is enforced for every website in this Aspendora. This setting shows the value that policy requires and can only be changed from the privacy compliance dashboard.",
         "PseudonymizeUserIdNote": "When you enable this option, the User ID will be replaced by a pseudonym to avoid directly storing and displaying personally identifiable information such as an email address. In technical terms: given your User ID, Aspendora will process the User ID pseudonym using a salted hash function.",
         "PseudonymizeUserIdNote2": "Note: replacing with a pseudonym is not the same as anonymisation. In GDPR terms: the User ID pseudonym still counts as personal data. The original User ID could still be identified if certain additional information is available (which only Aspendora and your data processor has access to).",
         "SecurityProceduresDesc1": "Apply our %1$ssecurity recommendations%2$s in order to keep your Aspendora data safe.",
@@ -296,6 +323,7 @@
         "ExclusionTypeDescriptionMatomoRecommendedPII": "This option will automatically exclude common set of URL parameters from tracking and reports that are identified as PII by Aspendora. Please click below to see the list of parameters that will be excluded with this option.",
         "ExclusionTypeOptionMatomoRecommendedPII": "Aspendora-recommended PII",
         "ExtraInformationNeeded": "To setup Aspendora on your system, you may need the following information:",
+        "FilterPIIParametersSettingWhatItDoes": "Personally identifiable information is filtered from URL query parameters using Aspendora's recommended PII exclusion list.<br><br>This prevents information such as names, email addresses, phone numbers, and account identifiers from being stored in URLs and reports.",
         "FilterPiiParametersSettingRequirementNote": "Personally Identifiable Information (PII) data must be filtered by the Aspendora-recommended PII exclusion list.",
         "GADetected": "%1$s was detected on your website. Did you know you can easily migrate your historical analytics data and settings from %2$s to Aspendora? %3$s%4$s%5$sLearn more in this guide%6$s",
         "GADetectedEmail": "%1$s was detected on your website. Did you know you can easily migrate your historical analytics data and settings from %2$s to Aspendora? Learn more here: %3$s",
@@ -397,8 +425,10 @@
     },
     "Widgetize": {
         "DisplayDashboardInIframe": "You can also display the full Aspendora dashboard in your application or website in an IFRAME (%1$ssee example%2$s). The date parameter can be set to a specific calendar date, \"today\", or \"yesterday\". The period parameter can be set to \"day\", \"week\", \"month\", or \"year\". The language parameter can be set to the language code of a translation, such as language=fr. For example, for idSite=1 and date=yesterday, you can write:",
+        "ErrorTokenAuthFailedDisabledByPolicy": "This widget URL could not be authenticated because URL-based <code>token_auth</code> is disabled by server policy on this Aspendora instance. Grant %1$sview access to the anonymous user%2$s, or fetch the widget through a server-side proxy that sends the token via POST.",
         "Intro": "With Aspendora, you can %1$sexport your Web Analytics reports%2$s on your blog, website, or intranet dashboard… in one click.",
         "PluginDescription": "Display any Aspendora report in your website or app with a simple \"embed\" HTML tag.",
-        "TopLinkTooltip": "Export Aspendora reports as widgets and embed the dashboard in your app as an iframe."
+        "TopLinkTooltip": "Export Aspendora reports as widgets and embed the dashboard in your app as an iframe.",
+        "UrlTokensDisabledByPolicy": "URL-based <code>token_auth</code> is disabled by server policy on this Aspendora instance (<code>only_allow_secure_auth_tokens</code> is enabled). Widget URLs cannot be authenticated with a token parameter. To publish these widgets on a password-protected page, grant %1$sview access to the anonymous user%2$s, or fetch the widgets through a server-side proxy that sends the token via POST."
     }
 }

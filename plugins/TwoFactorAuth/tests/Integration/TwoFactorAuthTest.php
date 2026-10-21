@@ -13,8 +13,11 @@ use Piwik\Access;
 use Piwik\API\Request;
 use Piwik\Auth;
 use Piwik\AuthResult;
+use Piwik\Nonce;
 use Piwik\Session\SessionFingerprint;
+use Piwik\Session\SessionNamespace;
 use Piwik\Container\StaticContainer;
+use Piwik\Plugins\Login\Auth as LoginAuth;
 use Piwik\Plugins\Login\Security\BruteForceDetection;
 use Piwik\Plugins\TwoFactorAuth\Dao\RecoveryCodeDao;
 use Piwik\Plugins\TwoFactorAuth\Dao\TwoFaSecretRandomGenerator;
@@ -24,7 +27,9 @@ use Piwik\Plugins\TwoFactorAuth\Controller;
 use Piwik\Plugins\TwoFactorAuth\TwoFactorAuth;
 use Piwik\Plugins\TwoFactorAuth\Validator;
 use Piwik\Plugins\UsersManager\API;
+use Piwik\Plugins\UsersManager\Model;
 use Piwik\Plugins\UsersManager\UserUpdater;
+use Piwik\Request\AuthenticationToken;
 use Piwik\Tests\Framework\TestCase\IntegrationTestCase;
 
 /**
@@ -85,12 +90,24 @@ class TwoFactorAuthTest extends IntegrationTestCase
         $this->bruteForceDetection->deleteAll();
 
         unset($_GET['authCode']);
+
+        // default to an unauthenticated request; tests that need a specific user set it explicitly
+        $this->setCurrentUser('anonymous');
     }
 
     public function tearDown(): void
     {
         $this->bruteForceDetection->deleteAll();
-        unset($_GET['authCode'], $_GET['module'], $_GET['action']);
+        unset(
+            $_GET['authCode'],
+            $_GET['authCodeNonce'],
+            $_GET['module'],
+            $_GET['action'],
+            $_GET['token_auth'],
+            $_GET['force_api_session']
+        );
+        // the session is not reset between tests, so leftover fingerprints or setup secrets would leak
+        $_SESSION = [];
     }
 
     public function testLoginTwoFactorAuthRequiresFreshLoginWhenCurrentUserDoesNotMatchPendingSessionUser()
@@ -118,6 +135,134 @@ class TwoFactorAuthTest extends IntegrationTestCase
         $this->assertStringContainsString('form_authcode', $result);
     }
 
+    public function testOnLoginSetupTwoFactorAuthRendersWhenEnforcedAndUserNotEnrolled()
+    {
+        $this->setTwoFaRequired(true);
+        $this->setCurrentUser($this->userWithout2Fa);
+
+        $sessionFingerprint = new SessionFingerprint();
+        $sessionFingerprint->initialize($this->userWithout2Fa, 'pending-session-token');
+
+        $result = StaticContainer::get(Controller::class)->onLoginSetupTwoFactorAuth();
+
+        // standalone="true" is only rendered by the login-only template
+        $this->assertStringContainsString('standalone="true"', $result);
+        $this->assertStringContainsString('auth-code-nonce', $result);
+    }
+
+    public function testOnLoginSetupTwoFactorAuthRendersWhenTwoFactorAuthWasResetDuringAVerifiedSession()
+    {
+        $this->setTwoFaRequired(true);
+        $this->setCurrentUser($this->userWithout2Fa);
+
+        // a superuser may reset a user's 2fa while that user has an already verified session, which leaves
+        // them unenrolled but still verified - they have to be able to enroll again
+        $sessionFingerprint = new SessionFingerprint();
+        $sessionFingerprint->initialize($this->userWithout2Fa, 'pending-session-token');
+        $sessionFingerprint->setTwoFactorAuthenticationVerified($this->userWithout2Fa);
+
+        $result = StaticContainer::get(Controller::class)->onLoginSetupTwoFactorAuth();
+
+        $this->assertStringContainsString('standalone="true"', $result);
+    }
+
+    public function testOnLoginSetupTwoFactorAuthEnrollsUserWhenEnforcedAndCodeIsValid()
+    {
+        $this->setTwoFaRequired(true);
+        $this->setCurrentUser($this->userWithout2Fa);
+
+        $sessionFingerprint = new SessionFingerprint();
+        $sessionFingerprint->initialize($this->userWithout2Fa, 'pending-session-token');
+
+        $this->dao->createRecoveryCodesForLogin($this->userWithout2Fa);
+
+        $newSecret = $this->twoFa->generateSecret();
+        $session = new SessionNamespace('TwoFactorAuthenticator');
+        $session->secret = $newSecret;
+        $_GET['authCode'] = $this->generateValidAuthCode($newSecret);
+        $_GET['authCodeNonce'] = Nonce::getNonce(Controller::AUTH_CODE_NONCE);
+
+        try {
+            StaticContainer::get(Controller::class)->onLoginSetupTwoFactorAuth();
+        } catch (\Exception $e) {
+            // the setup redirects once finished, which cannot complete outside of a web request
+        }
+
+        $user = (new Model())->getUser($this->userWithout2Fa);
+        $this->assertSame($newSecret, $user['twofactor_secret']);
+        $this->assertTrue($sessionFingerprint->hasVerifiedTwoFactor());
+    }
+
+    public function testOnLoginSetupTwoFactorAuthNotAvailableWhenUserAlreadyUsesTwoFactorAuth()
+    {
+        $this->setTwoFaRequired(true);
+        $this->setCurrentUser($this->userWith2Fa);
+
+        $sessionFingerprint = new SessionFingerprint();
+        $sessionFingerprint->initialize($this->userWith2Fa, 'pending-session-token');
+
+        $this->expectException(\Exception::class);
+        $this->expectExceptionMessage('not available');
+
+        StaticContainer::get(Controller::class)->onLoginSetupTwoFactorAuth();
+    }
+
+    public function testOnLoginSetupTwoFactorAuthNotAvailableWhenTwoFactorAuthIsNotEnforced()
+    {
+        $this->setCurrentUser($this->userWithout2Fa);
+
+        $sessionFingerprint = new SessionFingerprint();
+        $sessionFingerprint->initialize($this->userWithout2Fa, 'pending-session-token');
+
+        $this->expectException(\Exception::class);
+        $this->expectExceptionMessage('not available');
+
+        StaticContainer::get(Controller::class)->onLoginSetupTwoFactorAuth();
+    }
+
+    public function testOnLoginSetupTwoFactorAuthNotAvailableWhenSessionUserDoesNotMatchCurrentUser()
+    {
+        $this->setTwoFaRequired(true);
+        $this->setCurrentUser($this->userWithout2Fa);
+
+        $sessionFingerprint = new SessionFingerprint();
+        $sessionFingerprint->initialize($this->otherUserWith2Fa, 'pending-session-token');
+
+        $this->expectException(\Exception::class);
+        $this->expectExceptionMessage('not available');
+
+        StaticContainer::get(Controller::class)->onLoginSetupTwoFactorAuth();
+    }
+
+    public function testOnLoginSetupTwoFactorAuthKeepsExistingSecretWhenNotAvailable()
+    {
+        $this->setTwoFaRequired(true);
+        $this->setCurrentUser($this->userWith2Fa);
+
+        $sessionFingerprint = new SessionFingerprint();
+        $sessionFingerprint->initialize($this->userWith2Fa, 'pending-session-token');
+
+        // simulate a submitted setup form holding a valid code for a freshly generated secret
+        $replacementSecret = $this->twoFa->generateSecret();
+        $session = new SessionNamespace('TwoFactorAuthenticator');
+        $session->secret = $replacementSecret;
+        $_GET['authCode'] = $this->generateValidAuthCode($replacementSecret);
+        $_GET['authCodeNonce'] = Nonce::getNonce(Controller::AUTH_CODE_NONCE);
+
+        $exception = null;
+
+        try {
+            StaticContainer::get(Controller::class)->onLoginSetupTwoFactorAuth();
+        } catch (\Exception $e) {
+            $exception = $e;
+        }
+
+        $user = (new Model())->getUser($this->userWith2Fa);
+        $this->assertSame($this->user2faSecret, $user['twofactor_secret']);
+        $this->assertNotNull($exception, 'An exception should have been thrown');
+        $this->assertSame('not available', $exception->getMessage());
+    }
+
     public function testOnRequestDispatchRequiresFreshLoginWhenDifferentUserIsAuthenticatedDuringPendingSession()
     {
         $this->setCurrentUser($this->otherUserWith2Fa);
@@ -135,6 +280,69 @@ class TwoFactorAuthTest extends IntegrationTestCase
         $this->assertSame('login', $action);
         $this->assertNull($sessionFingerprint->getUser());
         $this->assertTrue(Access::getInstance()->wasSessionExpired());
+    }
+
+    public function testOnRequestDispatchRequiresTwoFactorAuthWhenTokenDidNotAuthenticateTheRequest()
+    {
+        // the session authenticated the request and kept its own token, so the supplied token is not
+        // the one the current access was granted with
+        $this->setCurrentUser($this->otherUserWith2Fa, 'pending-session-token');
+        $sessionFingerprint = new SessionFingerprint();
+        $sessionFingerprint->initialize($this->userWith2Fa, 'pending-session-token');
+
+        $this->setTokenAuthRequest('a-different-token', true);
+
+        $module = 'Widgetize';
+        $action = 'iframe';
+        $parameters = [];
+
+        $plugin = new TwoFactorAuth();
+        $plugin->onRequestDispatch($module, $action, $parameters);
+
+        $this->assertSame(\Piwik\Piwik::getLoginPluginName(), $module);
+        $this->assertSame('login', $action);
+    }
+
+    public function testOnRequestDispatchSkipsTwoFactorAuthWhenAuthenticatedByTokenOnly()
+    {
+        // the supplied token is the one the current access was granted with, which is needed eg for
+        // rendering exported widgets authenticated by token
+        $this->setCurrentUser($this->otherUserWith2Fa, 'a-token-that-authenticated');
+        $sessionFingerprint = new SessionFingerprint();
+        $sessionFingerprint->initialize($this->userWith2Fa, 'pending-session-token');
+
+        $this->setTokenAuthRequest('a-token-that-authenticated', false);
+
+        $module = 'Widgetize';
+        $action = 'iframe';
+        $parameters = [];
+
+        $plugin = new TwoFactorAuth();
+        $plugin->onRequestDispatch($module, $action, $parameters);
+
+        $this->assertSame('Widgetize', $module);
+        $this->assertSame('iframe', $action);
+    }
+
+    public function testOnRequestDispatchSkipsTwoFactorAuthWhenTokenAuthenticatedRequestDespiteForcedSessionAuth()
+    {
+        // `force_api_session=1` only asks for session authentication - when that does not happen the
+        // token still authenticates the request, and such a request stays exempt from 2fa
+        $this->setCurrentUser($this->otherUserWith2Fa, 'a-token-that-authenticated');
+        $sessionFingerprint = new SessionFingerprint();
+        $sessionFingerprint->initialize($this->userWith2Fa, 'pending-session-token');
+
+        $this->setTokenAuthRequest('a-token-that-authenticated', true);
+
+        $module = 'Widgetize';
+        $action = 'iframe';
+        $parameters = [];
+
+        $plugin = new TwoFactorAuth();
+        $plugin->onRequestDispatch($module, $action, $parameters);
+
+        $this->assertSame('Widgetize', $module);
+        $this->assertSame('iframe', $action);
     }
 
     public function testValidatorDetectsPendingSessionUserMismatch()
@@ -339,6 +547,7 @@ class TwoFactorAuthTest extends IntegrationTestCase
 
     public function testOnDeleteUserRemovesAllRecoveryCodesWhenUsingTwoFa()
     {
+        Access::getInstance()->setSuperUserAccess(true);
         $this->assertNotEmpty($this->dao->getAllRecoveryCodesForLogin($this->userWith2Fa));
         Request::processRequest('UsersManager.deleteUser', array(
             'userLogin' => $this->userWith2Fa,
@@ -348,10 +557,20 @@ class TwoFactorAuthTest extends IntegrationTestCase
 
     public function testOnDeleteUserDoesNotFailToDeleteUserNotUsingTwoFa()
     {
+        Access::getInstance()->setSuperUserAccess(true);
         $this->expectNotToPerformAssertions();
         Request::processRequest('UsersManager.deleteUser', array(
             'userLogin' => $this->userWithout2Fa,
         ));
+    }
+
+    private function setTwoFaRequired(bool $isRequired): void
+    {
+        // must go through the container: resolving it applies the test config decoration, which would
+        // otherwise reset the value afterwards
+        Access::doAsSuperUser(function () use ($isRequired) {
+            StaticContainer::get(SystemSettings::class)->twoFactorAuthRequired->setValue($isRequired ? 1 : 0);
+        });
     }
 
     private function generateValidAuthCode($secret)
@@ -360,13 +579,33 @@ class TwoFactorAuthTest extends IntegrationTestCase
         return $code->getCode($secret);
     }
 
-    private function setCurrentUser(string $login): void
+    /**
+     * Puts the request and the auth object into the state they have after a token was supplied and
+     * `Piwik\Plugins\Login\Login::apiRequestAuthenticate()` reloaded the auth for it.
+     */
+    private function setTokenAuthRequest(string $tokenAuth, bool $forceApiSession): void
+    {
+        $_GET['token_auth'] = $tokenAuth;
+
+        if ($forceApiSession) {
+            $_GET['force_api_session'] = '1';
+        }
+
+        StaticContainer::getContainer()->set(AuthenticationToken::class, new AuthenticationToken());
+
+        $auth = new LoginAuth();
+        $auth->setLogin(null);
+        $auth->setTokenAuth($tokenAuth);
+        StaticContainer::getContainer()->set('Piwik\Auth', $auth);
+    }
+
+    private function setCurrentUser(string $login, ?string $tokenAuth = null): void
     {
         $auth = $this->getMockBuilder(Auth::class)
                     ->onlyMethods(['getName', 'setTokenAuth', 'getTokenAuthSecret', 'getLogin', 'setLogin', 'setPassword', 'setPasswordHash', 'authenticate'])
                     ->getMock();
         $auth->method('authenticate')
-            ->willReturn(new AuthResult(AuthResult::SUCCESS, $login, $login . '-token'));
+            ->willReturn(new AuthResult(AuthResult::SUCCESS, $login, $tokenAuth ?? $login . '-token'));
 
         Access::getInstance()->setSuperUserAccess(false);
         Access::getInstance()->reloadAccess($auth);
