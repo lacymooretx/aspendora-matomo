@@ -120,7 +120,7 @@ crawl analytics, per-client scheduled PDF reports, GA4 import.
 
 Parallel sessions had diverged: Waves 5/7 treated GHL as the CRM of record while the
 EspoCRM program built its own site tracker. Reconciled per the actual stack decisions
-(see `~/code/aspendora-existingwebsite/docs/stack-map.md`, mirrored to IT Glue doc 24419246):
+(see `~/code/aspendora-existingwebsite/docs/stack-map.md`, mirrored to IT Glue doc 24419246 (Hudu: https://aspendora.huducloud.com/kba/a0d90c9d8684/aspendora-analytics-crm-stack-matomo-espocrm-runbook)):
 
 - **EspoCRM is the CRM of record.** AspendoraIdentity 1.1.0 syncs identified visitors to
   Espo via the CRM's keyed `AspBridgeIngest` entry point (feeds Espo's own TrackingService —
