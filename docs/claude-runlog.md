@@ -622,3 +622,14 @@ Request relayed by the crm session from Lacy: (1) person = visit_total_time >= 1
       0 CRM person dims left; crm_link 0 rows; second run no-op. Visits 6527/6528/6485 now scanner, crmLink null.
 - [x] Shared segments "People only (no mail scanners or bots)": site 1 id 1 (dimension5), site 2 id 2 (dimension1), all users.
 Rollback: retag the pre-visittype image, delete segments 1 and 2, deactivate "Visit type".
+
+### 2026-12-15 00:40 CST: IP anonymisation turned off (Lacy: "Full IP for everyone")
+- Cause of 76.247.0.0-style IPs: Matomo PrivacyManager IP anonymiser on (default, mask 2 bytes). Not a capture bug.
+- Lacy chose full IPs for everyone (asked; alternatives were mask 1 byte / full after consent / keep).
+- Did: PrivacyManager.setAnonymizeIpSettings anonymizeIPEnable=0 (all other privacy options kept at their defaults:
+  mask length 2, enrichment 0, userId/orderId/referrer/cookieless/randomize off); cache:clear. matomo.js unchanged.
+- Verified: options table ipAnonymizerEnabled=0; visits from 00:40 CST on store full IPs (incl. Lacy's 76.247.x.x);
+  earlier visits stay masked (not recoverable).
+- Open: aspendora.com privacy policy says "anonymized analytics" / "only anonymous page and click activity" before
+  consent. Now inaccurate; needs rewording in ~/code/aspendora-website (Lacy to decide).
+- Rollback: Administration > Privacy > Anonymize data > tick "Anonymize Visitors' IP addresses" (2 bytes).

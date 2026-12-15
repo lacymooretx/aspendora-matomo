@@ -73,6 +73,8 @@ CRM details removed. The Phase 3 test click (22 s, 2 pages) was a person.
 - Visits older than 90 days are unlabelled, so they show in People only.
 
 ## Privacy
+- **IP addresses are stored in full** since 2026-12-15 00:40 CST (Lacy's decision; Matomo IP anonymisation off).
+  Visits before then keep masked IPs (e.g. 76.247.0.0).
 - Stored from the CRM: name, company, title, industry, city, state, status, client flag, lifecycle stage, score,
   owner, brand, sequence and the CRM record URL. **No email address and no phone number**, by decision (Lacy,
   2026-12-14); `CrmLinkCode::sanitiseLookup()` whitelists fields even if the CRM ever sent more.
