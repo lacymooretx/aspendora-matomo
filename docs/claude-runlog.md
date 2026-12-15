@@ -565,3 +565,18 @@ Lookup: CRM entry point AspLinkCodeLookup (header X-Asp-Key = ASPENDORA_ESPO_BRI
 - [ ] Known Visitors: CRM details for crm: identities. Companies: CRM company wins over reverse-IP.
 - [ ] Tests (pure classifier/code parsing) + php -l + isolated staging run with a stubbed lookup; real lookup only with a fake code.
 - [ ] STOP for Lacy's deploy approval (CLAUDE.md §11/§12). Then deploy, docs, Hudu 194, reply to crm.
+
+### 2026-12-15 ~00:10 CST — Phase 2 built and verified on staging (not deployed)
+- [x] Code on branch `crm-link-clicks` (74d0f39059, d0498d8063 + docs commit). Files: see `docs/crm-link-clicks.md`.
+- [x] The crm session confirmed scanners were being counted as clicks on its side (Ed DeCora 70, Will Thornton 29). It
+      committed its own fix (aspendora-crm-main 2e2cdfd5f3, not deployed). Matomo's rule matches it plus a cloud-network rule.
+- [x] Tests: unit 7/7, php -l, PSR-12 (phpcbf on 2 files), bundle.js headless 7/7.
+- [x] Staging on docker-apps `/opt/staging/matomo-crm`, compose project `matomocrmstg` (containers matomocrmstg-{db,web,stub},
+      volume matomocrmstg_db_data, network matomocrmstg_internal internal:true), image aspendora/matomo:staging-crm, seed =
+      read-only dump of prod at 06:07 UTC (00:07 CST). Lookup = python stub (made-up people), so no real CRM data was fetched.
+      Staging-only tokens/view user were created in the staging DB and the tokens deleted afterwards.
+- [x] Bugs found on staging and fixed: Db::fetchCol (does not exist); Date::setTimezone (wrong direction for UTC→local).
+- Commands: git archive → /opt/staging/matomo-crm/src; docker build; compose up; core:update; crm-links --dry-run / real;
+  core:archive --force-date-range=2026-12-14; API checks via curl inside the container.
+- Next: Lacy approval to deploy (backup, tag rollback image, merge to aspendora, rsync, build, recreate, install cron),
+  then Hudu 194 + reply to crm. Tear down staging after the deploy.

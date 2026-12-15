@@ -236,3 +236,21 @@ with burgundy headings, ink table headers and brand-blue charts; vector logo at 
 UI, on the login page and in report emails; no "Matomo" in any client-facing surface.
 
 **PHASE COMPLETE — awaiting approval to proceed.**
+
+### CRM link clicks, Phase 2: Matomo side (2026-12-15)
+
+Goal: a click on a CRM email link shows in Matomo with the person's company and CRM details (Lacy, approved in the
+crm session). Doc: `docs/crm-link-clicks.md`. Branch `crm-link-clicks` (not merged, not deployed).
+
+- [x] bundle.js: `utm_source=crm` + link code → user id `crm:<code>`, consent-gated, only after a human signal.
+- [x] AspendoraIdentity 1.2.0: tables, job `aspendora-identity:crm-links`, person/scanner/pending classifier
+  compatible with the CRM's rule, CRM lookup (no email/phone stored), 4 visit custom dimensions, report invalidation.
+- [x] Visitor log line, visitor profile box, Live API fields, Known Visitors CRM columns, Companies "CRM wins".
+- [x] Verified: unit tests 7/7 (40 assertions); php -l clean; PSR-12 clean on new code; bundle.js headless test 7/7
+  cases; isolated staging (fresh prod copy, stub lookup, no egress): update applies on start, 103 coded visits → 2 person
+  / 101 scanner (same as the CRM), dimensions written/cleared/idempotent, report day invalidated, Custom Dimension
+  reports archive, segment works, visitor log + profile render, Known Visitors + Companies correct, real tracker hit
+  keeps utm_term as campaign keyword.
+- Found and fixed on staging: `Db::fetchCol` doesn't exist; `Date::setTimezone()` converts the wrong way.
+
+**PHASE COMPLETE (built and staging-verified) — awaiting approval to deploy to production.**

@@ -1,0 +1,4 @@
+# CRM email-link clicks → Matomo (AspendoraIdentity 1.2.0). Every 10 minutes: classify coded visits,
+# look up new codes in the CRM, tag person visits with CRM company/industry/status/owner.
+# Install: copy to /etc/cron.d/aspendora-crm-links on docker-apps (root:root, 0644). Docs: docs/crm-link-clicks.md
+*/10 * * * * root docker exec -u www-data aspendora-matomo-web /var/www/html/console aspendora-identity:crm-links >> /var/log/aspendora-crm-links.log 2>&1
