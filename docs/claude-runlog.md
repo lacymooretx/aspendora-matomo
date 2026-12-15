@@ -608,3 +608,17 @@ Lookup: CRM entry point AspLinkCodeLookup (header X-Asp-Key = ASPENDORA_ESPO_BRI
   matomo_aspendora_crm_link (code cd6ukf7q2ow) and matomo_aspendora_crm_visit (idvisit 6628), 1 each, verified 0 left;
   2026-12-15 was already queued for re-archive. Tables now hold only the 2 real codes and 103 real visits.
 - Checked: identity capture works on site 1 (238 sha256 user-id visits since 2026-08-26, latest 2026-12-14).
+
+### 2026-12-15 ~00:50 CST: time-only person rule + Visit type (Lacy approved: "this work is approved")
+Request relayed by the crm session from Lacy: (1) person = visit_total_time >= 10 s only; (2) a way to hide mail scanners in the Visits Log.
+- [x] CrmLinkCode::classify(seconds, inBurst, sinceLast) time-only; isDataCentreBot(); tests 8/8 (42 assertions); PSR12 clean
+- [x] CrmLinks: Visit type dimension ("Mail scanner" / "Data-centre bot", sites from ASPENDORA_VISIT_TYPE_SITES, default 1,2),
+      stale-label clearing, pruneLinks() (CRM details only for codes with a person visit). bundle.js 8 s -> 10 s (bundle test 8/8)
+- [x] Commit 89bab7fc5d. Staging (prod copy, isolated network): 103 scanner / 0 person, CRM dims and link rows cleared,
+      labels written, rerun idempotent, segment filters 132 -> 21 and can be created. Staging torn down.
+- [x] Prod: backup backup-pre-visittype-20261215-063415.sql.gz, image aspendora/matomo:pre-visittype-20261215-063415;
+      rebuilt, recreated 06:34:30 UTC (00:34 CST); site/hub/bundle 200, bundle has 10000, 12 TM containers, 86 plugins, no errors.
+- [x] Backfill --days=90: 603 visits labelled, 110 report days invalidated; site 1 = 470 bot + 103 scanner, site 2 = 30 bot;
+      0 CRM person dims left; crm_link 0 rows; second run no-op. Visits 6527/6528/6485 now scanner, crmLink null.
+- [x] Shared segments "People only (no mail scanners or bots)": site 1 id 1 (dimension5), site 2 id 2 (dimension1), all users.
+Rollback: retag the pre-visittype image, delete segments 1 and 2, deactivate "Visit type".
