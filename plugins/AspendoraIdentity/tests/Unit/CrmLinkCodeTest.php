@@ -42,15 +42,20 @@ class CrmLinkCodeTest extends TestCase
         $this->assertFalse(CrmLinkCode::isCloudNetwork(''));
     }
 
-    public function testClassify(): void
+    public function testClassifyIsTimeOnly(): void
     {
-        $this->assertSame([CrmLinkCode::SCANNER, 'burst'], CrmLinkCode::classify('uid', 300, 5, null, true));
-        $this->assertSame([CrmLinkCode::SCANNER, 'cloud network'], CrmLinkCode::classify('campaign', 15, 2, 'amazonaws.com'));
-        $this->assertSame([CrmLinkCode::PERSON, 'interacted'], CrmLinkCode::classify('uid', 0, 1, 'Acme Corp'));
-        $this->assertSame([CrmLinkCode::PERSON, 'time on site'], CrmLinkCode::classify('campaign', 10, 1, null));
-        $this->assertSame([CrmLinkCode::PERSON, 'pages'], CrmLinkCode::classify('campaign', 0, 2, null));
-        $this->assertSame([CrmLinkCode::PENDING, 'too early'], CrmLinkCode::classify('campaign', 0, 1, null, false, 60));
-        $this->assertSame([CrmLinkCode::SCANNER, 'no engagement'], CrmLinkCode::classify('campaign', 9, 1, null, false, 3600));
+        $this->assertSame([CrmLinkCode::SCANNER, 'burst'], CrmLinkCode::classify(300, true));
+        $this->assertSame([CrmLinkCode::PERSON, 'time on site'], CrmLinkCode::classify(10));
+        $this->assertSame([CrmLinkCode::PENDING, 'too early'], CrmLinkCode::classify(9, false, 60));
+        $this->assertSame([CrmLinkCode::SCANNER, 'under 10 s'], CrmLinkCode::classify(9, false, 3600));
+    }
+
+    public function testDataCentreBotNeedsCloudAndUnderTenSeconds(): void
+    {
+        $this->assertTrue(CrmLinkCode::isDataCentreBot('amazonaws.com', 0));
+        $this->assertFalse(CrmLinkCode::isDataCentreBot('amazonaws.com', 45));   // e.g. a person behind a cloud proxy
+        $this->assertFalse(CrmLinkCode::isDataCentreBot('Acme Corp', 0));
+        $this->assertFalse(CrmLinkCode::isDataCentreBot(null, 0));
     }
 
     public function testBurstNeedsMoreThanThreeVisitsInTenMinutes(): void
@@ -64,14 +69,16 @@ class CrmLinkCodeTest extends TestCase
         $this->assertSame([], CrmLinkCode::burstVisits([1 => $t, 2 => $t + 700, 3 => $t + 1400, 4 => $t + 2100]));
     }
 
-    /** The CRM session's dry run on 2026-12-14 data: Matomo must not be looser. */
+    /** Production on 2026-12-14, as Lacy reviewed it: none of the coded visits was a person. */
     public function testMatchesCrmVerdictsOnProductionShapes(): void
     {
-        // ckar9gsx7dk: 0 s, 1 page, hours ago -> scanner
-        $this->assertSame(CrmLinkCode::SCANNER, CrmLinkCode::classify('campaign', 0, 1, null)[0]);
-        // cj9xsd9g6h0: 3 pages -> person; c2l1raf10or: 2 pages -> person
-        $this->assertSame(CrmLinkCode::PERSON, CrmLinkCode::classify('campaign', 0, 3, null)[0]);
-        $this->assertSame(CrmLinkCode::PERSON, CrmLinkCode::classify('campaign', 0, 2, null)[0]);
+        // Josh Cole cj9xsd9g6h0: 3 pages in 2 s (Quincy, WA); Scott Kammerer c2l1raf10or: 2 pages in 1 s (Ashburn, VA)
+        $this->assertSame(CrmLinkCode::SCANNER, CrmLinkCode::classify(2)[0]);
+        $this->assertSame(CrmLinkCode::SCANNER, CrmLinkCode::classify(1)[0]);
+        // ckar9gsx7dk: 0 s
+        $this->assertSame(CrmLinkCode::SCANNER, CrmLinkCode::classify(0)[0]);
+        // the Phase 3 test click: 22 s
+        $this->assertSame(CrmLinkCode::PERSON, CrmLinkCode::classify(22)[0]);
     }
 
     public function testSanitiseLookupKeepsNoContactDetails(): void

@@ -37,6 +37,11 @@ class CrmLinks
         'CRM owner'       => 'owner',
     ];
 
+    /** Visit dimension that marks automated visits, so "People only" can hide them in the Visits Log. */
+    public const VISIT_TYPE_DIMENSION = 'Visit type';
+    public const VISIT_TYPE_SCANNER = 'Mail scanner';
+    public const VISIT_TYPE_BOT = 'Data-centre bot';
+
     private const RELOOKUP_HOURS = 24;
     private const RELOOKUP_SEEN_DAYS = 30;
     private const RDNS_CAP = 50;
@@ -69,6 +74,7 @@ class CrmLinks
         }
         $this->saveVisits($visits);
         $summary['looked_up'] = $this->lookupCodes();
+        $this->pruneLinks();
         [$changed, $daysInvalidated] = $this->writeDimensions($days);
         $summary['dims_changed'] = $changed;
         $summary['days_invalidated'] = $daysInvalidated;
@@ -143,14 +149,7 @@ class CrmLinks
             $burst += CrmLinkCode::burstVisits($starts);
         }
         foreach ($visits as $id => &$v) {
-            [$v['quality'], $v['reason']] = CrmLinkCode::classify(
-                $v['source'],
-                $v['seconds'],
-                $v['pages'],
-                $v['network'],
-                !empty($burst[$id]),
-                $v['since_last']
-            );
+            [$v['quality'], $v['reason']] = CrmLinkCode::classify($v['seconds'], !empty($burst[$id]), $v['since_last']);
         }
         unset($v);
         return $visits;
@@ -269,59 +268,149 @@ class CrmLinks
         Db::query($sql, array_merge([$code, $raw === null ? 0 : 1, gmdate('Y-m-d H:i:s')], array_values($f)));
     }
 
-    /** @return array{0: int, 1: int} [visit rows changed, report days invalidated] */
+    /**
+     * CRM details are kept only for codes that have a person visit. A code whose visits all turned out to be
+     * scanners loses its stored name and company.
+     */
+    private function pruneLinks(): void
+    {
+        $link = Common::prefixTable(self::LINK_TABLE);
+        $visit = Common::prefixTable(self::VISIT_TABLE);
+        Db::query(
+            "DELETE l FROM `$link` l
+             LEFT JOIN `$visit` cv ON cv.code = l.code AND cv.quality = ?
+             WHERE cv.code IS NULL",
+            [CrmLinkCode::PERSON]
+        );
+    }
+
+    /** Sites whose automated visits get the Visit type label (env ASPENDORA_VISIT_TYPE_SITES, default "1,2"). */
+    public static function visitTypeSites(): array
+    {
+        $raw = getenv('ASPENDORA_VISIT_TYPE_SITES');
+        $raw = $raw === false || trim($raw) === '' ? '1,2' : $raw;
+        return array_values(array_filter(array_map('intval', explode(',', $raw))));
+    }
+
+    /**
+     * Desired dimension values per visit in the window, then one UPDATE per visit that differs.
+     *  - coded CRM visits: CRM company/industry/status/owner on person visits whose code the CRM knows;
+     *    Visit type "Mail scanner" on scanner visits;
+     *  - other visits on visitTypeSites(): Visit type "Data-centre bot" (data-centre network, under 10 s);
+     *  - any visit in the window still carrying a Visit type it no longer deserves is cleared.
+     *
+     * @return array{0: int, 1: int} [visit rows changed, report days invalidated]
+     */
     private function writeDimensions(int $days): array
     {
         $visit = Common::prefixTable(self::VISIT_TABLE);
         $link = Common::prefixTable(self::LINK_TABLE);
         $logVisit = Common::prefixTable('log_visit');
+        $since = gmdate('Y-m-d H:i:s', time() - $days * 86400);
+
+        /** @var array<int, array{idsite: int, start: string, f: array<string, ?string>}> $want */
+        $want = [];
+        $codedSites = [];
         $rows = Db::fetchAll(
-            "SELECT cv.idvisit, cv.idsite, cv.quality, cv.dims_written, cv.visit_start,
+            "SELECT cv.idvisit, cv.idsite, cv.quality, cv.visit_start,
                     l.found, l.company, l.industry, l.status, l.owner
              FROM `$visit` cv LEFT JOIN `$link` l ON l.code = cv.code
-             WHERE cv.visit_start > ? AND (cv.quality = ? OR cv.dims_written = 1)",
-            [gmdate('Y-m-d H:i:s', time() - $days * 86400), CrmLinkCode::PERSON]
+             WHERE cv.visit_start > ?",
+            [$since]
         );
+        foreach ($rows as $r) {
+            $isPerson = $r['quality'] === CrmLinkCode::PERSON && (int) $r['found'] === 1;
+            $f = [];
+            foreach (self::DIMENSIONS as $field) {
+                $f[$field] = $isPerson && $r[$field] !== null ? mb_substr($r[$field], 0, 255) : null;
+            }
+            $f['visit_type'] = $r['quality'] === CrmLinkCode::SCANNER ? self::VISIT_TYPE_SCANNER : null;
+            $want[(int) $r['idvisit']] = ['idsite' => (int) $r['idsite'], 'start' => $r['visit_start'], 'f' => $f];
+            $codedSites[(int) $r['idsite']] = true;
+        }
+
+        $typeSites = self::visitTypeSites();
+        $orgs = Common::prefixTable('aspendora_ip_org');
+        if ($typeSites && $this->tableExists($orgs) && $this->columnExists($logVisit, 'aspendora_org_prefix')) {
+            $in = implode(',', array_map('intval', $typeSites));
+            $bots = Db::fetchAll(
+                "SELECT v.idvisit, v.idsite, v.visit_first_action_time, v.visit_total_time, o.org, o.rdns
+                 FROM `$logVisit` v
+                 JOIN `$orgs` o ON o.prefix = v.aspendora_org_prefix
+                 WHERE v.idsite IN ($in) AND v.visit_last_action_time > ? AND v.visit_total_time < ?",
+                [$since, CrmLinkCode::MIN_SECONDS]
+            );
+            foreach ($bots as $r) {
+                $id = (int) $r['idvisit'];
+                if (isset($want[$id])) {
+                    continue; // coded visits are decided above
+                }
+                if (CrmLinkCode::isDataCentreBot(trim(($r['org'] ?? '') . ' ' . ($r['rdns'] ?? '')), (int) $r['visit_total_time'])) {
+                    $want[$id] = ['idsite' => (int) $r['idsite'], 'start' => $r['visit_first_action_time'],
+                                  'f' => ['visit_type' => self::VISIT_TYPE_BOT]];
+                }
+            }
+        }
+
+        $columnsBySite = [];
+        foreach (array_unique(array_merge(array_keys($codedSites), $typeSites)) as $idSite) {
+            $names = isset($codedSites[$idSite])
+                ? array_merge(self::DIMENSIONS, [self::VISIT_TYPE_DIMENSION => 'visit_type'])
+                : [self::VISIT_TYPE_DIMENSION => 'visit_type'];
+            $columnsBySite[$idSite] = $this->ensureDimensions((int) $idSite, $names);
+            // clear stale labels: visits in the window that carry a Visit type but are no longer wanted
+            $typeCol = $columnsBySite[$idSite]['visit_type'] ?? null;
+            if ($typeCol) {
+                $stale = Db::fetchAll(
+                    "SELECT idvisit, visit_first_action_time FROM `$logVisit`
+                     WHERE idsite = ? AND visit_last_action_time > ? AND `$typeCol` IS NOT NULL",
+                    [(int) $idSite, $since]
+                );
+                foreach ($stale as $r) {
+                    $id = (int) $r['idvisit'];
+                    if (!isset($want[$id])) {
+                        $want[$id] = ['idsite' => (int) $idSite, 'start' => $r['visit_first_action_time'],
+                                      'f' => ['visit_type' => null]];
+                    }
+                }
+            }
+        }
+
         $changed = 0;
         $dates = [];
-        $columnsBySite = [];
-        foreach ($rows as $r) {
-            $idSite = (int) $r['idsite'];
-            $isPerson = $r['quality'] === CrmLinkCode::PERSON && (int) $r['found'] === 1;
-            if (!$isPerson && !(int) $r['dims_written']) {
+        foreach ($want as $id => $w) {
+            $cols = $columnsBySite[$w['idsite']] ?? [];
+            $set = [];
+            foreach ($w['f'] as $field => $value) {
+                if (isset($cols[$field])) {
+                    $set[$cols[$field]] = $value;
+                }
+            }
+            if (!$set) {
                 continue;
-            }
-            if (!isset($columnsBySite[$idSite])) {
-                $columnsBySite[$idSite] = $this->ensureDimensions($idSite);
-            }
-            $cols = $columnsBySite[$idSite];
-            if (!$cols) {
-                continue;
-            }
-            $want = [];
-            foreach ($cols as $field => $column) {
-                $want[$column] = $isPerson && $r[$field] !== null ? mb_substr($r[$field], 0, 255) : null;
             }
             $have = Db::fetchRow(
-                'SELECT ' . implode(', ', array_map(fn($c) => "`$c`", array_values($cols))) . " FROM `$logVisit` WHERE idvisit = ?",
-                [(int) $r['idvisit']]
+                'SELECT ' . implode(', ', array_map(fn($c) => "`$c`", array_keys($set))) . " FROM `$logVisit` WHERE idvisit = ?",
+                [$id]
             );
-            if (!$have) {
+            if (!$have || $have == $set) {
                 continue;
             }
-            if ($have != $want) {
-                Db::query(
-                    "UPDATE `$logVisit` SET " . implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($want)))
-                    . ' WHERE idvisit = ?',
-                    array_merge(array_values($want), [(int) $r['idvisit']])
-                );
-                $changed++;
-                $tz = Site::getTimezoneFor($idSite);
-                $day = Date::factory($r['visit_start'], $tz)->toString('Y-m-d'); // UTC string -> site-local day
-                $dates[$idSite][$day] = true;
-            }
-            Db::query("UPDATE `$visit` SET dims_written = ? WHERE idvisit = ?", [$isPerson ? 1 : 0, (int) $r['idvisit']]);
+            Db::query(
+                "UPDATE `$logVisit` SET " . implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($set))) . ' WHERE idvisit = ?',
+                array_merge(array_values($set), [$id])
+            );
+            $changed++;
+            $day = Date::factory($w['start'], Site::getTimezoneFor($w['idsite']))->toString('Y-m-d'); // UTC -> site-local day
+            $dates[$w['idsite']][$day] = true;
         }
+        Db::query(
+            "UPDATE `$visit` cv JOIN `$link` l ON l.code = cv.code SET cv.dims_written = (cv.quality = ? AND l.found = 1)
+             WHERE cv.visit_start > ?",
+            [CrmLinkCode::PERSON, $since]
+        );
+        Db::query("UPDATE `$visit` SET dims_written = 0 WHERE visit_start > ? AND quality <> ?", [$since, CrmLinkCode::PERSON]);
+
         $invalidated = 0;
         if ($dates) {
             $invalidator = StaticContainer::get(ArchiveInvalidator::class);
@@ -335,13 +424,14 @@ class CrmLinks
     }
 
     /**
-     * Make sure the four visit dimensions exist and are active on the site.
+     * Make sure the named visit dimensions exist and are active on the site.
      *
-     * @return array<string, string> crm_link field => log_visit column (custom_dimension_N); empty if no free slot
+     * @param array<string, string> $names dimension name => field key
+     * @return array<string, string> field key => log_visit column (custom_dimension_N); missing if no free slot
      */
-    public function ensureDimensions(int $idSite): array
+    public function ensureDimensions(int $idSite, array $names): array
     {
-        return Access::doAsSuperUser(function () use ($idSite) {
+        return Access::doAsSuperUser(function () use ($idSite, $names) {
             $api = CustomDimensionsApi::getInstance();
             $byName = [];
             foreach ($api->getConfiguredCustomDimensions($idSite) as $d) {
@@ -350,7 +440,7 @@ class CrmLinks
                 }
             }
             $out = [];
-            foreach (self::DIMENSIONS as $name => $field) {
+            foreach ($names as $name => $field) {
                 if (!isset($byName[$name])) {
                     try {
                         $api->configureNewCustomDimension(
@@ -360,7 +450,9 @@ class CrmLinks
                             1,
                             [],
                             true,
-                            'Set by AspendoraIdentity from the CRM when a person clicks a CRM email link.'
+                            $field === 'visit_type'
+                                ? 'Set by AspendoraIdentity on automated visits (mail scanners on CRM links, data-centre bots under 10 s). Empty = a person.'
+                                : 'Set by AspendoraIdentity from the CRM when a person clicks a CRM email link.'
                         );
                     } catch (\Exception $e) {
                         $this->logger->error('AspendoraIdentity CRM links: cannot create dimension "{n}" on site {s}: {m}', [

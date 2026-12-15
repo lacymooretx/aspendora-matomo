@@ -140,7 +140,7 @@
     // CRM email links carry utm_source=crm & utm_term=<link code> ("c" + 10 of a-z0-9): the
     // recipient's random CRM code, an opaque id, not personal data on its own. Mail security
     // gateways open every link and DO run JavaScript, so the code becomes the user id only after a
-    // human signal: a pointer/key/touch/scroll, 8 s of the page being visible, or a second page in
+    // human signal: a pointer/key/touch/scroll, 10 s of the page being visible, or a second page in
     // the same tab. The server side (AspendoraIdentity CrmLinks) still re-checks every visit.
     // utm_term stays in the URL untouched: Matomo keeps it as the campaign keyword, which the CRM reads.
     var CRM_RE = /^c[a-z0-9]{10}$/;
@@ -170,12 +170,12 @@
         ['pointerdown', 'keydown', 'touchstart', 'scroll', 'wheel'].forEach(function (t) {
             window.addEventListener(t, fire, { capture: true, passive: true });
         });
-        // 8 s counted only while the tab is visible
+        // 10 s counted only while the tab is visible (the same 10 s a visit needs to count as a person)
         timer = setInterval(function () {
             var now = Date.now();
             if (document.visibilityState === 'visible') { shown += now - last; }
             last = now;
-            if (shown >= 8000) { fire(); }
+            if (shown >= 10000) { fire(); }
         }, 1000);
     }
     function initCrmLink() {

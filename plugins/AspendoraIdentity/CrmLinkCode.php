@@ -12,8 +12,8 @@ namespace Piwik\Plugins\AspendoraIdentity;
  *
  * Mail security gateways open every link in an email, and they run JavaScript, so a raw "visit with
  * a code" is usually a scanner. Production on 2026-12-14: one code had 70 visits from 61 networks
- * in four hours, almost all AWS/GCP, 0 seconds and 1 action. classify() decides whether a coded
- * visit was a person. Only person visits get the CRM name and company.
+ * in four hours, almost all AWS/GCP, 0 seconds and 1 action, and others made 2-3 page views in 1-2 s.
+ * classify() decides whether a coded visit was a person. Only person visits get the CRM name and company.
  */
 class CrmLinkCode
 {
@@ -104,47 +104,39 @@ class CrmLinkCode
     }
 
     /**
-     * Person, scanner, or not decided yet?
-     *
-     * Kept compatible with the CRM's MatomoClickService::classify() (aspendora-crm-main 2e2cdfd5f3), plus
-     * one extra rule (data-centre networks), so Matomo is never looser than the CRM:
+     * Person, scanner, or not decided yet? Same rule as the CRM's MatomoClickService::classify()
+     * (Lacy, 2026-12-15: "a person needs visitDuration >= 10 s, whatever the page count"):
      * 1. More than BURST_MAX visits on one code within BURST_SECONDS is a scanner burst: all of them.
-     * 2. A data-centre network is a scanner, whatever else it did (some scanners wait 15 s).
-     * 3. A `crm:` user id means bundle.js saw a real interaction or a second page: person.
-     * 4. MIN_SECONDS on site, or two page views: person.
-     * 5. Not qualified yet and the last action is under PENDING_SECONDS ago: pending (rechecked next run).
-     * 6. Otherwise scanner. A real person who bounces at once is lost; that is the accepted cost of not
-     *    putting a lead's name on bot traffic.
+     * 2. MIN_SECONDS or more on site: person.
+     * 3. Not there yet and the last action is under PENDING_SECONDS ago: pending (rechecked next run).
+     * 4. Otherwise scanner.
+     * Page count, a bundle.js interaction and the network no longer decide: on 2026-12-14 scanners in
+     * Quincy WA and Ashburn VA (data centres) made 2-3 page views in 1-2 s.
      *
      * @return array{0: string, 1: string} [quality, reason]
      */
-    public static function classify(
-        string $source,
-        int $totalSeconds,
-        int $pageViews,
-        ?string $networkLabel,
-        bool $inBurst = false,
-        int $secondsSinceLastAction = PHP_INT_MAX
-    ): array {
+    public static function classify(int $totalSeconds, bool $inBurst = false, int $secondsSinceLastAction = PHP_INT_MAX): array
+    {
         if ($inBurst) {
             return [self::SCANNER, 'burst'];
-        }
-        if (self::isCloudNetwork($networkLabel)) {
-            return [self::SCANNER, 'cloud network'];
-        }
-        if ($source === 'uid') {
-            return [self::PERSON, 'interacted'];
         }
         if ($totalSeconds >= self::MIN_SECONDS) {
             return [self::PERSON, 'time on site'];
         }
-        if ($pageViews >= 2) {
-            return [self::PERSON, 'pages'];
-        }
         if ($secondsSinceLastAction < self::PENDING_SECONDS) {
             return [self::PENDING, 'too early'];
         }
-        return [self::SCANNER, 'no engagement'];
+        return [self::SCANNER, 'under 10 s'];
+    }
+
+    /**
+     * A visit (with or without a CRM code) that is almost certainly automated: a data-centre network and
+     * under MIN_SECONDS on site. Data-centre visits that stay longer are kept, because people also browse
+     * through cloud security proxies (Zscaler and similar).
+     */
+    public static function isDataCentreBot(?string $networkLabel, int $totalSeconds): bool
+    {
+        return $totalSeconds < self::MIN_SECONDS && self::isCloudNetwork($networkLabel);
     }
 
     /**
