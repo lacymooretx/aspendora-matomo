@@ -254,3 +254,8 @@ crm session). Doc: `docs/crm-link-clicks.md`. Branch `crm-link-clicks` (not merg
 - Found and fixed on staging: `Db::fetchCol` doesn't exist; `Date::setTimezone()` converts the wrong way.
 
 **PHASE COMPLETE (built and staging-verified) — awaiting approval to deploy to production.**
+
+**DEPLOYED 2026-12-15 00:15 CST** (Lacy: "yes"). Merged to `aspendora` (fast-forward). Production verified: 1.2.0
+applied, 86 plugins active, site/hub/bundle 200, 2 real clicks matched (Scott Kammerer / KAP Project Services, Josh Cole /
+CRB Construction), 101 scanner visits not credited, host cron `/etc/cron.d/aspendora-crm-links` every 10 min.
+Rollback image `aspendora/matomo:pre-crmlinks-20261215-061358`. Phase 3 (end-to-end test lead) is run by the crm session.

@@ -582,5 +582,20 @@ Lookup: CRM entry point AspLinkCodeLookup (header X-Asp-Key = ASPENDORA_ESPO_BRI
   then Hudu 194 + reply to crm. Tear down staging after the deploy.
 
 ### 2026-12-15 ~00:20 CST — Lacy approved the Phase 2 deploy ("yes")
-- [ ] backup DB + config, tag rollback image  - [ ] check server src vs repo  - [ ] merge to aspendora, push
-- [ ] rsync, build, recreate  - [ ] verify, run job, install cron  - [ ] docs/Hudu, tell crm, tear down staging
+- [x] Backup: /opt/services/aspendora-matomo/backup-pre-crmlinks-20261215-061358.sql.gz (dump complete),
+      config.ini.php.bak-pre-crmlinks-20261215-061358, image aspendora/matomo:pre-crmlinks-20261215-061358.
+- [x] Server src vs repo `aspendora`: only docs/claude-runlog.md differed (extras on the server are export-ignored test
+      files and old bundle.js backups), so nothing deployed-only was overwritten. rsync without --delete.
+- [x] aspendora fast-forwarded to crm-link-clicks (15787f062d) and pushed.
+- [x] Built aspendora/matomo:local; `compose -f docker-compose.prod.yml up -d --force-recreate --renew-anon-volumes matomo-web`
+      at 06:14:53 UTC (00:14 CST); webroot ready ~06:15:50 UTC.
+- [x] Verified: AspendoraIdentity 1.2.0 auto-applied, both tables created, 86 plugins activated (unchanged), PHP 8.4.28,
+      analytics / hub bundle.js (contains initCrmLink) / hub js 200, 12 TM container files, no PHP errors in logs.
+- [x] First runs: dry run 103 coded → 2 person / 101 scanner; real run looked up 2 codes in the live CRM and tagged 2 visits
+      (Scott Kammerer, KAP Project Services; Josh Cole, CRB Construction; both match the CRM's real clicks), invalidated
+      2026-12-14; second run no-op. Live API / Companies return the CRM data. 4 custom dimensions created on site 1 (index 1-4).
+- [x] Cron /etc/cron.d/aspendora-crm-links (*/10, log /var/log/aspendora-crm-links.log) installed from deploy/cron/.
+- [x] Staging torn down (containers, volume, network, image aspendora/matomo:staging-crm, /opt/staging/matomo-crm).
+- Rollback: `docker tag aspendora/matomo:pre-crmlinks-20261215-061358 aspendora/matomo:local`, recreate as above,
+  `rm /etc/cron.d/aspendora-crm-links`, deactivate the 4 CRM custom dimensions. DB restore only if needed (the dump above).
+- Note: rollback images from earlier deploys (pre-514, pre-php8427) are no longer in the image store.

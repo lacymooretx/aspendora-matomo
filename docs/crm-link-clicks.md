@@ -1,5 +1,7 @@
 # CRM email-link clicks in Matomo (AspendoraIdentity 1.2.0)
 
+**Live since 2026-12-15 00:15 CST.** Rollback image `aspendora/matomo:pre-crmlinks-20261215-061358`.
+
 **Why:** Lacy, 2026-12-14: "when someone clicks on a link from our crm, we need to be able to tie that back into our
 analytics app along with the company name and other relevant info." The CRM side (link codes and the lookup) is
 Phase 1 in `~/code/aspendora-crm-main/docs/analytics-link-identity.md`. This is Phase 2, the Matomo side.
