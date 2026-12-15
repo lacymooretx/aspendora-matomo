@@ -1,0 +1,15 @@
+<div class="visitor-profile-summary visitor-profile-aspendora-crm">
+    <h1>{{ 'AspendoraIdentity_CrmProfileTitle'|translate }}</h1>
+    <div>
+        <p><strong>{% if crm.crmUrl %}<a href="{{ crm.crmUrl }}" target="_blank" rel="noreferrer noopener">{{ crm.name|default(crm.code) }}</a>{% else %}{{ crm.name|default(crm.code) }}{% endif %}</strong>
+            {%- if crm.type %} ({{ crm.type }}){% endif %}</p>
+        {% if crm.title %}<p>{{ crm.title }}</p>{% endif %}
+        {% if crm.company %}<p><span>{{ 'AspendoraIdentity_Company'|translate }}: </span><strong>{{ crm.company }}</strong></p>{% endif %}
+        {% if crm.industry %}<p><span>{{ 'AspendoraIdentity_CrmIndustry'|translate }}: </span>{{ crm.industry }}</p>{% endif %}
+        {% if crm.city or crm.state %}<p><span>{{ 'AspendoraIdentity_CrmLocation'|translate }}: </span>{{ [crm.city, crm.state]|filter(v => v)|join(', ') }}</p>{% endif %}
+        {% if crm.status %}<p><span>{{ 'AspendoraIdentity_CrmStatus'|translate }}: </span>{{ crm.status }}{% if crm.isClient %} ({{ 'AspendoraIdentity_CrmClient'|translate }}){% endif %}</p>{% endif %}
+        {% if crm.lifecycleStage %}<p><span>{{ 'AspendoraIdentity_CrmStage'|translate }}: </span>{{ crm.lifecycleStage }}{% if crm.score is not null %} · {{ 'AspendoraIdentity_CrmScore'|translate }} {{ crm.score }}{% if crm.scoreBand %} ({{ crm.scoreBand }}){% endif %}{% endif %}</p>{% endif %}
+        {% if crm.owner %}<p><span>{{ 'AspendoraIdentity_CrmOwner'|translate }}: </span>{{ crm.owner }}</p>{% endif %}
+        {% if crm.sequence %}<p><span>{{ 'AspendoraIdentity_CrmSequence'|translate }}: </span>{{ crm.sequence }}</p>{% endif %}
+    </div>
+</div>

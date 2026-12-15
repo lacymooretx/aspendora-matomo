@@ -1,7 +1,7 @@
 {
     "name": "AspendoraIdentity",
-    "description": "Turns anonymous visitors into known visitors: identity graph keyed on Matomo User ID, GoHighLevel CRM enrichment, lead scoring, and hot-lead tag push-back. Original Aspendora plugin.",
-    "version": "1.1.0",
+    "description": "Turns anonymous visitors into known visitors: identity graph keyed on Matomo User ID, GoHighLevel CRM enrichment, lead scoring, hot-lead tag push-back, and CRM email-link clicks (who clicked, with company and details). Original Aspendora plugin.",
+    "version": "1.2.0",
     "theme": false,
     "require": {
         "matomo": ">=5.0.0-b1,<6.0.0-b1"

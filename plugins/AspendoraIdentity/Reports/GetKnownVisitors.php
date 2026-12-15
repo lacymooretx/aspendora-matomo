@@ -30,13 +30,17 @@ class GetKnownVisitors extends Report
         $view->config->addTranslation('label', Piwik::translate('AspendoraIdentity_Visitor'));
         $view->config->addTranslation('email', Piwik::translate('AspendoraIdentity_Email'));
         $view->config->addTranslation('company', Piwik::translate('AspendoraIdentity_Company'));
+        $view->config->addTranslation('title', Piwik::translate('AspendoraIdentity_CrmTitle'));
+        $view->config->addTranslation('crm_status', Piwik::translate('AspendoraIdentity_CrmStatus'));
+        $view->config->addTranslation('crm_owner', Piwik::translate('AspendoraIdentity_CrmOwner'));
+        $view->config->addTranslation('source', Piwik::translate('AspendoraIdentity_CrmSource'));
         $view->config->addTranslation('nb_visits', Piwik::translate('General_ColumnNbVisits'));
         $view->config->addTranslation('nb_actions', Piwik::translate('General_ColumnNbActions'));
         $view->config->addTranslation('lead_score', Piwik::translate('AspendoraIdentity_LeadScore'));
         $view->config->addTranslation('hot_intent', Piwik::translate('AspendoraIdentity_HotIntent'));
         $view->config->addTranslation('last_seen', Piwik::translate('AspendoraIdentity_LastSeen'));
         $view->config->columns_to_display = [
-            'label', 'email', 'company', 'nb_visits', 'nb_actions', 'lead_score', 'hot_intent', 'last_seen',
+            'label', 'company', 'title', 'crm_status', 'crm_owner', 'source', 'email', 'nb_visits', 'nb_actions', 'lead_score', 'hot_intent', 'last_seen',
         ];
         $view->requestConfig->filter_sort_column = 'lead_score';
         $view->requestConfig->filter_sort_order = 'desc';

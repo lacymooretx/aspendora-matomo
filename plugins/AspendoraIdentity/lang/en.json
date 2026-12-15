@@ -7,6 +7,20 @@
         "LeadScore": "Lead Score",
         "HotIntent": "Hot Intent",
         "LastSeen": "Last Seen",
-        "ReportDocumentation": "Visitors identified by email (form submits, email-campaign clicks, logins), enriched from GoHighLevel and scored 0–100. Score: up to 40 for visits, up to 40 for page views, +15 for activity in the last 7 days, +25 for viewing high-intent pages in the last 30 days. Leads at or above the hot threshold are tagged 'website-hot-lead' in GoHighLevel."
+        "ReportDocumentation": "Visitors identified by a hashed email (form submits) or by clicking a link in a CRM email, scored 0–100. Score: up to 40 for visits, up to 40 for page views, +15 for activity in the last 7 days, +25 for viewing high-intent pages in the last 30 days. CRM email clickers show their name, company, status and owner from the CRM (no email address or phone number is stored); a visit counts only when it looks like a person, not a mail scanner.",
+        "CrmClick": "CRM email click",
+        "CrmStatus": "Status",
+        "CrmClient": "client",
+        "CrmOwner": "Owner",
+        "CrmSequence": "Sequence",
+        "CrmIndustry": "Industry",
+        "CrmLocation": "Location",
+        "CrmStage": "Stage",
+        "CrmScore": "score",
+        "CrmTitle": "Title",
+        "CrmSource": "Source",
+        "CrmProfileTitle": "CRM contact",
+        "CrmScanner": "CRM email link opened by a mail scanner",
+        "CrmScannerHelp": "This visit came from a CRM email link but looks automated (a mail security gateway checking the link): a data-centre network, no engagement, or one of a burst of visits on the same link. It is not credited to the recipient."
     }
 }

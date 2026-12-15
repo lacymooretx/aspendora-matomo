@@ -4,6 +4,7 @@
         "Company": "Company",
         "LastSeen": "Last Seen",
         "NetworkPrefix": "Network Prefix",
-        "ReportDocumentation": "Organizations whose networks visited the site, resolved nightly from the visitor's /24 (IPv6 /48) network prefix via reverse DNS and optionally IPinfo. Residential ISPs, mobile carriers, and cloud/hosting providers are filtered out. Identification is probabilistic — it tells you a company's network visited, not who."
+        "ReportDocumentation": "Organizations that visited the site. Source 'CRM' means a person clicked a link in a CRM email and the company comes from their CRM record; that wins over the network guess for the visit. Source 'Network' means the company was resolved nightly from the visitor's /24 (IPv6 /48) network prefix via reverse DNS and optionally IPinfo, with residential ISPs, mobile carriers, and cloud/hosting providers filtered out. Network identification is probabilistic: it tells you a company's network visited, not who.",
+        "Source": "Source"
     }
 }

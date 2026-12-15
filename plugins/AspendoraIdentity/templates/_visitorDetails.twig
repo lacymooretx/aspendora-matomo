@@ -1,0 +1,20 @@
+{% if crm %}
+    <div class="aspendoraCrmLink">
+        <br/>
+        <strong>{{ 'AspendoraIdentity_CrmClick'|translate }}:</strong>
+        {% if crm.crmUrl %}<a href="{{ crm.crmUrl }}" target="_blank" rel="noreferrer noopener">{{ crm.name|default(crm.code) }}</a>{% else %}{{ crm.name|default(crm.code) }}{% endif %}
+        {%- if crm.title %}, {{ crm.title }}{% endif %}
+        {%- if crm.company %} · {{ crm.company }}{% endif %}
+        <br/>
+        {% if crm.industry %}{{ crm.industry }} · {% endif %}
+        {% if crm.city or crm.state %}{{ [crm.city, crm.state]|filter(v => v)|join(', ') }} · {% endif %}
+        {% if crm.status %}{{ 'AspendoraIdentity_CrmStatus'|translate }}: {{ crm.status }}{% if crm.isClient %} ({{ 'AspendoraIdentity_CrmClient'|translate }}){% endif %} · {% endif %}
+        {% if crm.owner %}{{ 'AspendoraIdentity_CrmOwner'|translate }}: {{ crm.owner }}{% endif %}
+        {% if crm.sequence %}<br/>{{ 'AspendoraIdentity_CrmSequence'|translate }}: {{ crm.sequence }}{% endif %}
+    </div>
+{% elseif quality == 'scanner' %}
+    <div class="aspendoraCrmLink">
+        <br/>
+        <abbr class="visitorLogTooltip" title="{{ 'AspendoraIdentity_CrmScannerHelp'|translate }}">{{ 'AspendoraIdentity_CrmScanner'|translate }}</abbr>
+    </div>
+{% endif %}

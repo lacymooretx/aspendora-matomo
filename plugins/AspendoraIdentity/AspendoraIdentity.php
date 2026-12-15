@@ -1,6 +1,7 @@
 <?php
 /**
- * Aspendora Identity — known-visitor graph + GoHighLevel CRM sync.
+ * Aspendora Identity — known-visitor graph + GoHighLevel CRM sync, and CRM email-link clicks
+ * (1.2.0: CrmLinks/CrmLinkCode — who clicked a CRM email link, with company and details).
  *
  * The site bundle (bundle.js) sets the Matomo User ID from form submits
  * (email) or decorated email-campaign links (ghl:<contactId>). The hourly
@@ -33,12 +34,7 @@ class AspendoraIdentity extends \Piwik\Plugin
         $table = Common::prefixTable(self::TABLE);
         // Match log_visit's collation — the sync joins on user_id, and MariaDB 11
         // defaults new DBs to utf8mb4_uca1400_ai_ci (mixed-collation '=' is an error).
-        $row = Db::fetchRow(
-            "SELECT TABLE_COLLATION c FROM information_schema.TABLES
-             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?",
-            [Common::prefixTable('log_visit')]
-        );
-        $collation = preg_replace('/[^a-z0-9_]/', '', $row['c'] ?? '') ?: 'utf8mb4_general_ci';
+        $collation = self::logVisitCollation();
         Db::exec("CREATE TABLE IF NOT EXISTS `$table` (
             `idsite` INT UNSIGNED NOT NULL,
             `user_id` VARCHAR(200) NOT NULL,
@@ -61,11 +57,76 @@ class AspendoraIdentity extends \Piwik\Plugin
             KEY `idx_site_score` (`idsite`, `lead_score`),
             KEY `idx_site_seen` (`idsite`, `last_seen`)
         ) DEFAULT CHARSET=utf8mb4 COLLATE=$collation");
+        self::createCrmTables();
     }
 
     public function uninstall()
     {
-        Db::dropTables([Common::prefixTable(self::TABLE)]);
+        Db::dropTables([
+            Common::prefixTable(self::TABLE),
+            Common::prefixTable(CrmLinks::LINK_TABLE),
+            Common::prefixTable(CrmLinks::VISIT_TABLE),
+        ]);
+    }
+
+    /** Collation of log_visit, which every table here joins against (MariaDB 11 mixed-collation '=' fails). */
+    public static function logVisitCollation(): string
+    {
+        $row = Db::fetchRow(
+            "SELECT TABLE_COLLATION c FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?",
+            [Common::prefixTable('log_visit')]
+        );
+        return preg_replace('/[^a-z0-9_]/', '', $row['c'] ?? '') ?: 'utf8mb4_general_ci';
+    }
+
+    /**
+     * CRM link clicks (1.2.0). aspendora_crm_link: what the CRM said about a link code; no email address or
+     * phone number, by decision. aspendora_crm_visit: each coded visit and whether it was a person.
+     */
+    public static function createCrmTables(): void
+    {
+        $collation = self::logVisitCollation();
+        $link = Common::prefixTable(CrmLinks::LINK_TABLE);
+        $visit = Common::prefixTable(CrmLinks::VISIT_TABLE);
+        Db::exec("CREATE TABLE IF NOT EXISTS `$link` (
+            `code` VARCHAR(11) NOT NULL,
+            `found` TINYINT(1) NOT NULL DEFAULT 0,
+            `crm_type` VARCHAR(20) DEFAULT NULL,
+            `crm_id` VARCHAR(40) DEFAULT NULL,
+            `name` VARCHAR(150) DEFAULT NULL,
+            `company` VARCHAR(190) DEFAULT NULL,
+            `title` VARCHAR(150) DEFAULT NULL,
+            `industry` VARCHAR(100) DEFAULT NULL,
+            `city` VARCHAR(100) DEFAULT NULL,
+            `state` VARCHAR(100) DEFAULT NULL,
+            `status` VARCHAR(60) DEFAULT NULL,
+            `is_client` TINYINT(1) NOT NULL DEFAULT 0,
+            `lifecycle_stage` VARCHAR(60) DEFAULT NULL,
+            `score` INT DEFAULT NULL,
+            `score_band` VARCHAR(30) DEFAULT NULL,
+            `owner` VARCHAR(100) DEFAULT NULL,
+            `brand` VARCHAR(60) DEFAULT NULL,
+            `sequence` VARCHAR(150) DEFAULT NULL,
+            `crm_url` VARCHAR(255) DEFAULT NULL,
+            `looked_up_at` DATETIME DEFAULT NULL,
+            PRIMARY KEY (`code`)
+        ) DEFAULT CHARSET=utf8mb4 COLLATE=$collation");
+        Db::exec("CREATE TABLE IF NOT EXISTS `$visit` (
+            `idvisit` BIGINT UNSIGNED NOT NULL,
+            `idsite` INT UNSIGNED NOT NULL,
+            `code` VARCHAR(11) NOT NULL,
+            `source` VARCHAR(10) NOT NULL,
+            `quality` VARCHAR(10) NOT NULL,
+            `reason` VARCHAR(30) DEFAULT NULL,
+            `network` VARCHAR(190) DEFAULT NULL,
+            `visit_start` DATETIME NOT NULL,
+            `dims_written` TINYINT(1) NOT NULL DEFAULT 0,
+            `updated_at` DATETIME DEFAULT NULL,
+            PRIMARY KEY (`idvisit`),
+            KEY `idx_code` (`code`),
+            KEY `idx_site_start` (`idsite`, `visit_start`)
+        ) DEFAULT CHARSET=utf8mb4 COLLATE=$collation");
     }
 
     public static function hotPagesPattern(): string

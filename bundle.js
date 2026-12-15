@@ -105,8 +105,9 @@
     } catch (e) {}
 
     // ---- Identity: turn anonymous visitors into known visitors
-    // Sources, by priority: decorated email-campaign link (?asp_c=<GHL contact id>),
-    // previously stored id, or an email typed into any submitted form (GF included).
+    // Sources: a CRM email link (utm_source=crm + utm_term=<code>, after a human signal), a
+    // decorated legacy GHL link (?asp_c=<GHL contact id>), the previously stored id, or an email
+    // typed into any submitted form (GF included, hashed).
     // The stored id follows the visitor across pages/sessions on this device;
     // Matomo's User ID then stitches all their visits into one profile.
     function applyId(uid) {
@@ -136,7 +137,62 @@
         });
     }
 
+    // CRM email links carry utm_source=crm & utm_term=<link code> ("c" + 10 of a-z0-9): the
+    // recipient's random CRM code, an opaque id, not personal data on its own. Mail security
+    // gateways open every link and DO run JavaScript, so the code becomes the user id only after a
+    // human signal: a pointer/key/touch/scroll, 8 s of the page being visible, or a second page in
+    // the same tab. The server side (AspendoraIdentity CrmLinks) still re-checks every visit.
+    // utm_term stays in the URL untouched: Matomo keeps it as the campaign keyword, which the CRM reads.
+    var CRM_RE = /^c[a-z0-9]{10}$/;
+    function crmCodeFromUrl() {
+        try {
+            var q = new URLSearchParams(location.search);
+            var src = (q.get('utm_source') || '').toLowerCase();
+            var code = (q.get('utm_term') || '').trim().toLowerCase();
+            return (src === 'crm' && CRM_RE.test(code)) ? code : null;
+        } catch (e) { return null; }
+    }
+    function confirmCrm(code) {
+        try { sessionStorage.removeItem('asp_crm_pending'); } catch (e) {}
+        storeId('crm:' + code);
+    }
+    function armCrm(code) {
+        var done = false, shown = 0, last = Date.now(), timer;
+        function fire() {
+            if (done) { return; }
+            done = true;
+            clearInterval(timer);
+            ['pointerdown', 'keydown', 'touchstart', 'scroll', 'wheel'].forEach(function (t) {
+                window.removeEventListener(t, fire, true);
+            });
+            confirmCrm(code);
+        }
+        ['pointerdown', 'keydown', 'touchstart', 'scroll', 'wheel'].forEach(function (t) {
+            window.addEventListener(t, fire, { capture: true, passive: true });
+        });
+        // 8 s counted only while the tab is visible
+        timer = setInterval(function () {
+            var now = Date.now();
+            if (document.visibilityState === 'visible') { shown += now - last; }
+            last = now;
+            if (shown >= 8000) { fire(); }
+        }, 1000);
+    }
+    function initCrmLink() {
+        var code = crmCodeFromUrl();
+        if (code) {
+            try { sessionStorage.setItem('asp_crm_pending', code); } catch (e) {}
+            armCrm(code);
+            return;
+        }
+        // a second page in the same tab after a CRM landing is itself a human signal
+        var pending = null;
+        try { pending = sessionStorage.getItem('asp_crm_pending'); } catch (e) {}
+        if (pending && CRM_RE.test(pending)) { confirmCrm(pending); }
+    }
+
     function initIdentity() {
+        initCrmLink();
         try {
             var c = new URLSearchParams(location.search).get('asp_c');
             if (c && /^[A-Za-z0-9]{8,40}$/.test(c)) {

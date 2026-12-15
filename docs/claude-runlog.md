@@ -541,3 +541,27 @@ Lacy approved the upgrade ("make sure it doesn't break our changes"). Branch `up
 - Branch aspendora fast-forwarded to upgrade-5.14.0; server src/ rsynced (node_modules included).
 - Staging (/opt/staging/matomo-514, project matomo514stg) still up; tear down after review (commands in the entry above).
 - Rollback: stop web, restore the dump, retag pre-514-20261021 as local, recreate (see the entry above).
+
+## 2026-12-14 ~19:30 CST — CRM link clicks in Matomo, Phase 2 (request from the crm session; Lacy approved the plan there)
+Request: tie CRM email-link clicks (utm_source=crm, utm_term=<code> /^c[a-z0-9]{10}$/) to company and details in Matomo.
+Lookup: CRM entry point AspLinkCodeLookup (header X-Asp-Key = ASPENDORA_ESPO_BRIDGE_KEY). Must keep utm_term as the campaign keyword (CRM job reads it).
+
+**Findings before design (read-only prod queries):**
+- 103 site-1 visits carry a code (5 codes). Most are **email link scanners that run JS**: cdc6f623w4m = 70 visits / 61 networks
+  in ~4 h, 67 of them 0 s / 1 action, AWS + GCP, repeating headless profiles. Only ~3 visits look human.
+  → the CRM's MatomoClickService assumes scanners don't run JS (wrong); told the crm session.
+- No custom dimensions configured; log_visit has 5 free visit slots. No campaign_* columns (keyword is in referer_keyword).
+- No cron in the container; tasks run on web/tracking traffic. Host cron pattern: /etc/cron.d/aspendora-site-audit.
+- bundle.js identity is consent-gated (fail-closed) — keep it that way.
+- Note: prod has a backup-pre-php8428-20261120 dump, so a PHP 8.4.28 rebuild happened on 2026-11-20 that is not in this runlog.
+
+**Plan (Phase 2):**
+- [ ] bundle.js: utm_source=crm + valid code → user id `crm:<code>` after consent AND a human signal (interaction / 2nd page / 8 s visible).
+- [ ] AspendoraIdentity 1.2.0: tables `aspendora_crm_link` (code → CRM details, no email/phone) and `aspendora_crm_visit` (idvisit → code, person|scanner, reason).
+- [ ] Job `aspendora-identity:crm-links` (host cron every 10 min + hourly task fallback): find coded visits (user_id crm:% or campaign keyword),
+      classify person/scanner (cloud network via rDNS/org, engagement), batch lookup (≤50), write 4 visit custom dimensions
+      (CRM company / industry / lead status / owner) on person visits only, invalidate affected report days.
+- [ ] Visitor log + profile: CRM name, company, title, industry, city, status, owner, sequence, CRM link.
+- [ ] Known Visitors: CRM details for crm: identities. Companies: CRM company wins over reverse-IP.
+- [ ] Tests (pure classifier/code parsing) + php -l + isolated staging run with a stubbed lookup; real lookup only with a fake code.
+- [ ] STOP for Lacy's deploy approval (CLAUDE.md §11/§12). Then deploy, docs, Hudu 194, reply to crm.

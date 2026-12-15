@@ -28,11 +28,12 @@ class GetCompanies extends Report
         $view->config->show_search = true;
         $view->config->show_exclude_low_population = false;
         $view->config->addTranslation('label', Piwik::translate('AspendoraCompanies_Company'));
+        $view->config->addTranslation('source', Piwik::translate('AspendoraCompanies_Source'));
         $view->config->addTranslation('nb_visits', Piwik::translate('General_ColumnNbVisits'));
         $view->config->addTranslation('nb_uniq_visitors', Piwik::translate('General_ColumnNbUniqVisitors'));
         $view->config->addTranslation('nb_actions', Piwik::translate('General_ColumnNbActions'));
         $view->config->addTranslation('last_seen', Piwik::translate('AspendoraCompanies_LastSeen'));
-        $view->config->columns_to_display = ['label', 'nb_visits', 'nb_uniq_visitors', 'nb_actions', 'last_seen'];
+        $view->config->columns_to_display = ['label', 'source', 'nb_visits', 'nb_uniq_visitors', 'nb_actions', 'last_seen'];
         $view->requestConfig->filter_sort_column = 'nb_actions';
         $view->requestConfig->filter_sort_order = 'desc';
         $view->requestConfig->filter_limit = 25;

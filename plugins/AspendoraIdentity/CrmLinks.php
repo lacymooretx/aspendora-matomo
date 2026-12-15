@@ -1,0 +1,400 @@
+<?php
+
+namespace Piwik\Plugins\AspendoraIdentity;
+
+use Piwik\Access;
+use Piwik\Archive\ArchiveInvalidator;
+use Piwik\Common;
+use Piwik\Container\StaticContainer;
+use Piwik\Date;
+use Piwik\Db;
+use Piwik\Log\LoggerInterface;
+use Piwik\Plugins\CustomDimensions\API as CustomDimensionsApi;
+use Piwik\Site;
+
+/**
+ * CRM email-link clicks → who clicked (see CrmLinkCode for the rules).
+ *
+ * Every run (host cron every 10 min, hourly task as fallback):
+ *  1. find visits carrying a CRM link code (user id `crm:<code>` or campaign keyword) in the window;
+ *  2. classify each as person / scanner / pending and record it in aspendora_crm_visit;
+ *  3. look up codes that have a person visit and are new or more than a day old (≤50 per call);
+ *  4. write four visit custom dimensions (CRM company, industry, lead status, owner) on person
+ *     visits, clear them where a visit turned out not to be a person;
+ *  5. invalidate the report days that changed, so the next archive run picks the values up.
+ * Matomo never stores the lead's email address or phone number from this.
+ */
+class CrmLinks
+{
+    public const LINK_TABLE = 'aspendora_crm_link';
+    public const VISIT_TABLE = 'aspendora_crm_visit';
+
+    /** Custom dimension name => aspendora_crm_link column. Names are how existing dimensions are found. */
+    public const DIMENSIONS = [
+        'CRM company'     => 'company',
+        'CRM industry'    => 'industry',
+        'CRM lead status' => 'status',
+        'CRM owner'       => 'owner',
+    ];
+
+    private const RELOOKUP_HOURS = 24;
+    private const RELOOKUP_SEEN_DAYS = 30;
+    private const RDNS_CAP = 50;
+    private const VISIT_RETENTION_DAYS = 400;
+
+    private CrmLookupClient $client;
+    private LoggerInterface $logger;
+    private bool $dryRun;
+    /** @var array<string, ?string> */
+    private array $rdnsCache = [];
+    private int $rdnsCalls = 0;
+
+    public function __construct(CrmLookupClient $client, LoggerInterface $logger, bool $dryRun = false)
+    {
+        $this->client = $client;
+        $this->logger = $logger;
+        $this->dryRun = $dryRun;
+    }
+
+    /**
+     * @return array{visits: array<int, array<string, mixed>>, looked_up: int, dims_changed: int, days_invalidated: int}
+     */
+    public function run(int $days = 3): array
+    {
+        $days = max(1, min(400, $days));
+        $visits = $this->classifyVisits($days);
+        $summary = ['visits' => $visits, 'looked_up' => 0, 'dims_changed' => 0, 'days_invalidated' => 0];
+        if ($this->dryRun) {
+            return $summary;
+        }
+        $this->saveVisits($visits);
+        $summary['looked_up'] = $this->lookupCodes();
+        [$changed, $daysInvalidated] = $this->writeDimensions($days);
+        $summary['dims_changed'] = $changed;
+        $summary['days_invalidated'] = $daysInvalidated;
+        Db::query(
+            'DELETE FROM `' . Common::prefixTable(self::VISIT_TABLE) . '` WHERE visit_start < ?',
+            [gmdate('Y-m-d H:i:s', time() - self::VISIT_RETENTION_DAYS * 86400)]
+        );
+        $this->logger->info('AspendoraIdentity CRM links: {v} coded visits, {p} person, {l} looked up, {d} dimension rows changed', [
+            'v' => count($visits),
+            'p' => count(array_filter($visits, fn($v) => $v['quality'] === CrmLinkCode::PERSON)),
+            'l' => $summary['looked_up'],
+            'd' => $changed,
+        ]);
+        return $summary;
+    }
+
+    /** @return array<int, array<string, mixed>> idvisit => classified visit */
+    private function classifyVisits(int $days): array
+    {
+        $logVisit = Common::prefixTable('log_visit');
+        $orgs = Common::prefixTable('aspendora_ip_org');
+        $crmVisit = Common::prefixTable(self::VISIT_TABLE);
+        $hasOrgs = $this->tableExists($orgs);
+        $hasPrefix = $this->columnExists($logVisit, 'aspendora_org_prefix');
+        $since = gmdate('Y-m-d H:i:s', time() - $days * 86400);
+
+        $orgSelect = $hasOrgs && $hasPrefix ? 'o.org, o.rdns, o.resolved_at' : 'NULL AS org, NULL AS rdns, NULL AS resolved_at';
+        $orgJoin = $hasOrgs && $hasPrefix ? "LEFT JOIN `$orgs` o ON o.prefix = v.aspendora_org_prefix" : '';
+        $prefix = $hasPrefix ? 'v.aspendora_org_prefix' : 'NULL';
+        $rows = Db::fetchAll(
+            "SELECT v.idvisit, v.idsite, v.user_id, v.referer_keyword, v.referer_type,
+                    v.visit_first_action_time, v.visit_last_action_time, v.visit_total_time,
+                    $prefix AS net_prefix, $orgSelect, cv.network AS known_network
+             FROM `$logVisit` v
+             $orgJoin
+             LEFT JOIN `$crmVisit` cv ON cv.idvisit = v.idvisit
+             WHERE v.visit_last_action_time > ?
+               AND (v.user_id LIKE 'crm:%'
+                    OR (v.referer_type = 6 AND v.referer_keyword REGEXP '^[cC][a-zA-Z0-9]{10}$'))",
+            [$since]
+        );
+        if (!$rows) {
+            return [];
+        }
+        $pageViews = $this->pageViews(array_column($rows, 'idvisit'));
+
+        $byCode = [];
+        $visits = [];
+        $now = time();
+        foreach ($rows as $r) {
+            [$code, $source] = CrmLinkCode::codeOfVisit($r['user_id'], $r['referer_keyword'], $r['referer_type']);
+            if ($code === null) {
+                continue;
+            }
+            $id = (int) $r['idvisit'];
+            $start = Date::factory($r['visit_first_action_time'])->getTimestamp();
+            $byCode[$code][$id] = $start;
+            $visits[$id] = [
+                'idvisit'     => $id,
+                'idsite'      => (int) $r['idsite'],
+                'code'        => $code,
+                'source'      => $source,
+                'visit_start' => $r['visit_first_action_time'],
+                'seconds'     => (int) $r['visit_total_time'],
+                'pages'       => $pageViews[$id] ?? 0,
+                'since_last'  => $now - Date::factory($r['visit_last_action_time'])->getTimestamp(),
+                'network'     => $this->networkLabel($r),
+            ];
+        }
+        $burst = [];
+        foreach ($byCode as $starts) {
+            $burst += CrmLinkCode::burstVisits($starts);
+        }
+        foreach ($visits as $id => &$v) {
+            [$v['quality'], $v['reason']] = CrmLinkCode::classify(
+                $v['source'],
+                $v['seconds'],
+                $v['pages'],
+                $v['network'],
+                !empty($burst[$id]),
+                $v['since_last']
+            );
+        }
+        unset($v);
+        return $visits;
+    }
+
+    /** "org rdns" for the visit's network; resolves an unresolved IPv4 prefix by rDNS once. */
+    private function networkLabel(array $r): ?string
+    {
+        if ($r['known_network'] !== null && $r['known_network'] !== '') {
+            return $r['known_network'];
+        }
+        $label = trim(($r['org'] ?? '') . ' ' . ($r['rdns'] ?? ''));
+        if ($label !== '') {
+            return mb_substr($label, 0, 190);
+        }
+        $prefix = (string) ($r['net_prefix'] ?? '');
+        if ($prefix === '' || strpos($prefix, ':') !== false || !empty($r['resolved_at'])) {
+            return null;
+        }
+        if (!array_key_exists($prefix, $this->rdnsCache)) {
+            if ($this->rdnsCalls >= self::RDNS_CAP) {
+                return null;
+            }
+            $this->rdnsCalls++;
+            $ip = $prefix . '.1';
+            $host = filter_var($ip, FILTER_VALIDATE_IP) ? @gethostbyaddr($ip) : false;
+            $this->rdnsCache[$prefix] = ($host && $host !== $ip) ? mb_substr($host, 0, 190) : null;
+        }
+        return $this->rdnsCache[$prefix];
+    }
+
+    /** @return array<int, int> idvisit => page views */
+    private function pageViews(array $idVisits): array
+    {
+        $out = [];
+        $link = Common::prefixTable('log_link_visit_action');
+        $action = Common::prefixTable('log_action');
+        foreach (array_chunk(array_map('intval', $idVisits), 500) as $chunk) {
+            $rows = Db::fetchAll(
+                "SELECT a.idvisit, COUNT(*) n FROM `$link` a
+                 JOIN `$action` u ON u.idaction = a.idaction_url
+                 WHERE a.idvisit IN (" . implode(',', $chunk) . ") AND u.type = 1
+                 GROUP BY a.idvisit"
+            );
+            foreach ($rows as $r) {
+                $out[(int) $r['idvisit']] = (int) $r['n'];
+            }
+        }
+        return $out;
+    }
+
+    private function saveVisits(array $visits): void
+    {
+        $table = Common::prefixTable(self::VISIT_TABLE);
+        $now = gmdate('Y-m-d H:i:s');
+        foreach ($visits as $v) {
+            Db::query(
+                "INSERT INTO `$table` (idvisit, idsite, code, source, quality, reason, network, visit_start, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE code = VALUES(code), source = VALUES(source), quality = VALUES(quality),
+                    reason = VALUES(reason), network = VALUES(network), updated_at = VALUES(updated_at)",
+                [$v['idvisit'], $v['idsite'], $v['code'], $v['source'], $v['quality'], $v['reason'],
+                 $v['network'], $v['visit_start'], $now]
+            );
+        }
+    }
+
+    /** Look up codes that have a person visit and are new or stale. Returns codes looked up. */
+    private function lookupCodes(): int
+    {
+        if (!$this->client->isConfigured()) {
+            $this->logger->warning('AspendoraIdentity CRM links: ASPENDORA_ESPO_URL / ASPENDORA_ESPO_BRIDGE_KEY not set; no lookup');
+            return 0;
+        }
+        $visit = Common::prefixTable(self::VISIT_TABLE);
+        $link = Common::prefixTable(self::LINK_TABLE);
+        $codes = Db::fetchCol(
+            "SELECT DISTINCT cv.code FROM `$visit` cv
+             LEFT JOIN `$link` l ON l.code = cv.code
+             WHERE cv.quality = ?
+               AND cv.visit_start > ?
+               AND (l.code IS NULL OR l.looked_up_at < ?)
+             LIMIT 500",
+            [
+                CrmLinkCode::PERSON,
+                gmdate('Y-m-d H:i:s', time() - self::RELOOKUP_SEEN_DAYS * 86400),
+                gmdate('Y-m-d H:i:s', time() - self::RELOOKUP_HOURS * 3600),
+            ]
+        );
+        $done = 0;
+        foreach (array_chunk($codes, CrmLookupClient::MAX_CODES) as $chunk) {
+            try {
+                $results = $this->client->lookup($chunk);
+            } catch (\Exception $e) {
+                $this->logger->error('AspendoraIdentity CRM links: lookup failed: {m}', ['m' => $e->getMessage()]);
+                break;
+            }
+            foreach ($results as $code => $raw) {
+                $this->saveLink($code, $raw);
+                $done++;
+            }
+        }
+        return $done;
+    }
+
+    private function saveLink(string $code, ?array $raw): void
+    {
+        $link = Common::prefixTable(self::LINK_TABLE);
+        $f = $raw === null ? array_fill_keys(array_keys(CrmLinkCode::sanitiseLookup([])), null) : CrmLinkCode::sanitiseLookup($raw);
+        $f['is_client'] = (int) ($f['is_client'] ?? 0);
+        $cols = array_keys($f);
+        $sql = "INSERT INTO `$link` (code, found, looked_up_at, " . implode(', ', $cols) . ")
+                VALUES (?, ?, ?, " . implode(', ', array_fill(0, count($cols), '?')) . ")
+                ON DUPLICATE KEY UPDATE found = VALUES(found), looked_up_at = VALUES(looked_up_at), "
+            . implode(', ', array_map(fn($c) => "$c = VALUES($c)", $cols));
+        Db::query($sql, array_merge([$code, $raw === null ? 0 : 1, gmdate('Y-m-d H:i:s')], array_values($f)));
+    }
+
+    /** @return array{0: int, 1: int} [visit rows changed, report days invalidated] */
+    private function writeDimensions(int $days): array
+    {
+        $visit = Common::prefixTable(self::VISIT_TABLE);
+        $link = Common::prefixTable(self::LINK_TABLE);
+        $logVisit = Common::prefixTable('log_visit');
+        $rows = Db::fetchAll(
+            "SELECT cv.idvisit, cv.idsite, cv.quality, cv.dims_written, cv.visit_start,
+                    l.found, l.company, l.industry, l.status, l.owner
+             FROM `$visit` cv LEFT JOIN `$link` l ON l.code = cv.code
+             WHERE cv.visit_start > ? AND (cv.quality = ? OR cv.dims_written = 1)",
+            [gmdate('Y-m-d H:i:s', time() - $days * 86400), CrmLinkCode::PERSON]
+        );
+        $changed = 0;
+        $dates = [];
+        $columnsBySite = [];
+        foreach ($rows as $r) {
+            $idSite = (int) $r['idsite'];
+            $isPerson = $r['quality'] === CrmLinkCode::PERSON && (int) $r['found'] === 1;
+            if (!$isPerson && !(int) $r['dims_written']) {
+                continue;
+            }
+            if (!isset($columnsBySite[$idSite])) {
+                $columnsBySite[$idSite] = $this->ensureDimensions($idSite);
+            }
+            $cols = $columnsBySite[$idSite];
+            if (!$cols) {
+                continue;
+            }
+            $want = [];
+            foreach ($cols as $field => $column) {
+                $want[$column] = $isPerson && $r[$field] !== null ? mb_substr($r[$field], 0, 255) : null;
+            }
+            $have = Db::fetchRow(
+                'SELECT ' . implode(', ', array_map(fn($c) => "`$c`", array_values($cols))) . " FROM `$logVisit` WHERE idvisit = ?",
+                [(int) $r['idvisit']]
+            );
+            if (!$have) {
+                continue;
+            }
+            if ($have != $want) {
+                Db::query(
+                    "UPDATE `$logVisit` SET " . implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($want)))
+                    . ' WHERE idvisit = ?',
+                    array_merge(array_values($want), [(int) $r['idvisit']])
+                );
+                $changed++;
+                $tz = Site::getTimezoneFor($idSite);
+                $day = Date::factory($r['visit_start'])->setTimezone($tz)->toString('Y-m-d');
+                $dates[$idSite][$day] = true;
+            }
+            Db::query("UPDATE `$visit` SET dims_written = ? WHERE idvisit = ?", [$isPerson ? 1 : 0, (int) $r['idvisit']]);
+        }
+        $invalidated = 0;
+        if ($dates) {
+            $invalidator = StaticContainer::get(ArchiveInvalidator::class);
+            foreach ($dates as $idSite => $daySet) {
+                $dateObjects = array_map(fn($d) => Date::factory($d), array_keys($daySet));
+                $invalidator->markArchivesAsInvalidated([$idSite], $dateObjects, 'day');
+                $invalidated += count($dateObjects);
+            }
+        }
+        return [$changed, $invalidated];
+    }
+
+    /**
+     * Make sure the four visit dimensions exist and are active on the site.
+     *
+     * @return array<string, string> crm_link field => log_visit column (custom_dimension_N); empty if no free slot
+     */
+    public function ensureDimensions(int $idSite): array
+    {
+        return Access::doAsSuperUser(function () use ($idSite) {
+            $api = CustomDimensionsApi::getInstance();
+            $byName = [];
+            foreach ($api->getConfiguredCustomDimensions($idSite) as $d) {
+                if ($d['scope'] === 'visit') {
+                    $byName[$d['name']] = $d;
+                }
+            }
+            $out = [];
+            foreach (self::DIMENSIONS as $name => $field) {
+                if (!isset($byName[$name])) {
+                    try {
+                        $api->configureNewCustomDimension(
+                            $idSite,
+                            $name,
+                            'visit',
+                            1,
+                            [],
+                            true,
+                            'Set by AspendoraIdentity from the CRM when a person clicks a CRM email link.'
+                        );
+                    } catch (\Exception $e) {
+                        $this->logger->error('AspendoraIdentity CRM links: cannot create dimension "{n}" on site {s}: {m}', [
+                            'n' => $name, 's' => $idSite, 'm' => $e->getMessage(),
+                        ]);
+                        continue;
+                    }
+                    foreach ($api->getConfiguredCustomDimensions($idSite) as $d) {
+                        if ($d['scope'] === 'visit' && $d['name'] === $name) {
+                            $byName[$name] = $d;
+                        }
+                    }
+                }
+                if (isset($byName[$name]) && $byName[$name]['active']) {
+                    $out[$field] = 'custom_dimension_' . (int) $byName[$name]['index'];
+                }
+            }
+            return $out;
+        });
+    }
+
+    private function tableExists(string $table): bool
+    {
+        return (bool) Db::fetchOne(
+            'SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
+            [$table]
+        );
+    }
+
+    private function columnExists(string $table, string $column): bool
+    {
+        return (bool) Db::fetchOne(
+            'SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+            [$table, $column]
+        );
+    }
+}
