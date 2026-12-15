@@ -599,3 +599,12 @@ Lookup: CRM entry point AspLinkCodeLookup (header X-Asp-Key = ASPENDORA_ESPO_BRI
 - Rollback: `docker tag aspendora/matomo:pre-crmlinks-20261215-061358 aspendora/matomo:local`, recreate as above,
   `rm /etc/cron.d/aspendora-crm-links`, deactivate the 4 CRM custom dimensions. DB restore only if needed (the dump above).
 - Note: rollback images from earlier deploys (pre-514, pre-php8427) are no longer in the image store.
+
+### 2026-12-15 ~00:35 CST — Phase 3 (crm session) passed; test data removed
+- crm session: test lead code cd6ukf7q2ow, real click + scroll + 2nd page → visit 6628 (22 s, 2 pv) → person (time on site),
+  looked up, dimensions written, Live API and the CRM company report correct. UI screens (Visits Log, profile, Companies)
+  not viewed by a session. Known Visitors untested end to end: no consent was given, so no crm: user id.
+- Cleanup: crm session ran PrivacyManager.deleteDataSubjects (visit 6628). I deleted the matching rows from
+  matomo_aspendora_crm_link (code cd6ukf7q2ow) and matomo_aspendora_crm_visit (idvisit 6628), 1 each, verified 0 left;
+  2026-12-15 was already queued for re-archive. Tables now hold only the 2 real codes and 103 real visits.
+- Checked: identity capture works on site 1 (238 sha256 user-id visits since 2026-08-26, latest 2026-12-14).
