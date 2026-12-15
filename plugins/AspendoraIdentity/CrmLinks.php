@@ -227,7 +227,7 @@ class CrmLinks
         }
         $visit = Common::prefixTable(self::VISIT_TABLE);
         $link = Common::prefixTable(self::LINK_TABLE);
-        $codes = Db::fetchCol(
+        $codes = array_column(Db::fetchAll(
             "SELECT DISTINCT cv.code FROM `$visit` cv
              LEFT JOIN `$link` l ON l.code = cv.code
              WHERE cv.quality = ?
@@ -239,7 +239,7 @@ class CrmLinks
                 gmdate('Y-m-d H:i:s', time() - self::RELOOKUP_SEEN_DAYS * 86400),
                 gmdate('Y-m-d H:i:s', time() - self::RELOOKUP_HOURS * 3600),
             ]
-        );
+        ), 'code');
         $done = 0;
         foreach (array_chunk($codes, CrmLookupClient::MAX_CODES) as $chunk) {
             try {
@@ -317,7 +317,7 @@ class CrmLinks
                 );
                 $changed++;
                 $tz = Site::getTimezoneFor($idSite);
-                $day = Date::factory($r['visit_start'])->setTimezone($tz)->toString('Y-m-d');
+                $day = Date::factory($r['visit_start'], $tz)->toString('Y-m-d'); // UTC string -> site-local day
                 $dates[$idSite][$day] = true;
             }
             Db::query("UPDATE `$visit` SET dims_written = ? WHERE idvisit = ?", [$isPerson ? 1 : 0, (int) $r['idvisit']]);
