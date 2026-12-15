@@ -580,3 +580,7 @@ Lookup: CRM entry point AspLinkCodeLookup (header X-Asp-Key = ASPENDORA_ESPO_BRI
   core:archive --force-date-range=2026-12-14; API checks via curl inside the container.
 - Next: Lacy approval to deploy (backup, tag rollback image, merge to aspendora, rsync, build, recreate, install cron),
   then Hudu 194 + reply to crm. Tear down staging after the deploy.
+
+### 2026-12-15 ~00:20 CST — Lacy approved the Phase 2 deploy ("yes")
+- [ ] backup DB + config, tag rollback image  - [ ] check server src vs repo  - [ ] merge to aspendora, push
+- [ ] rsync, build, recreate  - [ ] verify, run job, install cron  - [ ] docs/Hudu, tell crm, tear down staging
