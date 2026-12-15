@@ -630,6 +630,6 @@ Rollback: retag the pre-visittype image, delete segments 1 and 2, deactivate "Vi
   mask length 2, enrichment 0, userId/orderId/referrer/cookieless/randomize off); cache:clear. matomo.js unchanged.
 - Verified: options table ipAnonymizerEnabled=0; visits from 00:40 CST on store full IPs (incl. Lacy's 76.247.x.x);
   earlier visits stay masked (not recoverable).
-- Open: aspendora.com privacy policy says "anonymized analytics" / "only anonymous page and click activity" before
-  consent. Now inaccurate; needs rewording in ~/code/aspendora-website (Lacy to decide).
+- Privacy policy left as is (Lacy, 2026-12-15: an IP is anonymous, since hundreds to thousands of people can share one
+  behind a NAT gateway). No website change.
 - Rollback: Administration > Privacy > Anonymize data > tick "Anonymize Visitors' IP addresses" (2 bytes).
