@@ -56,6 +56,11 @@ Production on 2026-12-15 after the change: 103 coded visits → 0 person, 103 sc
 earlier "person" visits (Josh Cole cj9xsd9g6h0, Scott Kammerer c2l1raf10or) were re-tagged as scanners and their
 CRM details removed. The Phase 3 test click (22 s, 2 pages) was a person.
 
+**Window edge (fixed 2026-12-26 17:32 CST):** the job judges visits from the last 3 days but loads one extra day
+(`CrmLinkCode::CONTEXT_SECONDS`) so a burst is still recognised while it ages out. Before that, a leftover burst visit of
+10 s or more flipped to person for good (visit 6665). Rollback image `aspendora/matomo:pre-burstfix-20261226-233145`,
+DB dump `backup-pre-burstfix-20261226-233145.sql.gz`.
+
 ## Hiding mail scanners (Visit type, People only segment)
 - Visit custom dimension **Visit type**: site 1 (aspendora.com) dimension 5, site 2 dimension 1. Values:
   - `Mail scanner`: a CRM-link visit classed as scanner;

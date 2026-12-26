@@ -651,3 +651,18 @@ Rollback: retag the pre-visittype image, delete segments 1 and 2, deactivate "Vi
 - [x] Ticked the stale Phase 2 plan boxes above (work was recorded as done in later entries).
 - Next (needs Lacy's approval to deploy): load extra history for burst detection, use one window rule in
   writeDimensions(), add a test, deploy, then run `crm-links --days=30` once to repair 6665.
+
+### 2026-12-26 ~17:45 CST: burst window-edge bug fixed and deployed (Lacy: "fix it, do all the things")
+- [x] Fix (commit on fix-crm-burst-window, fast-forwarded into aspendora): CrmLinkCode::classifyWindow() + CONTEXT_SECONDS
+      (one extra day of history for burst detection); writeDimensions() uses the same margin for coded visits.
+- [x] Checks: unit 9/9 (43 assertions, new regression test), php -l, PSR-12. matomo-* agent skills are not installed here.
+- [x] Staging (isolated prod copy, no egress): replayed the real burst at the window edge. Old image flipped 6665 to person
+      and cleared its label; new image kept it scanner. --days=30 repaired the bad state; rerun changed nothing.
+- [x] Prod: backup-pre-burstfix-20261226-233145.sql.gz, image aspendora/matomo:pre-burstfix-20261226-233145; rsync of the
+      changed files only; built; recreated 17:32:00 CST, answering 17:32:04.
+- [x] Repair `--days=30`: 1 visit re-tagged (6665 → Mail scanner), stored CRM details removed; 192 coded visits, 0 person.
+- [x] Screens viewed in production: Visits Log, Known Visitors, Companies, People only segment. The person view ("CRM contact"
+      box, matched Known Visitors row) can't be seen in production until a real person clicks; staging covered it on 12-15.
+- [x] CRM: the lead behind 6665 was never credited (0 clicks, no task, no note). Its job judges each visit once.
+- [x] Staging removed (containers, volume, network, images, /opt/staging/matomo-burst).
+Rollback: retag the pre-burstfix image as aspendora/matomo:local and recreate matomo-web.
