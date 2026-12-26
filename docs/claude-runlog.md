@@ -556,15 +556,15 @@ Lookup: CRM entry point AspLinkCodeLookup (header X-Asp-Key = ASPENDORA_ESPO_BRI
 - Note: prod has a backup-pre-php8428-20261120 dump, so a PHP 8.4.28 rebuild happened on 2026-11-20 that is not in this runlog.
 
 **Plan (Phase 2):**
-- [ ] bundle.js: utm_source=crm + valid code → user id `crm:<code>` after consent AND a human signal (interaction / 2nd page / 8 s visible).
-- [ ] AspendoraIdentity 1.2.0: tables `aspendora_crm_link` (code → CRM details, no email/phone) and `aspendora_crm_visit` (idvisit → code, person|scanner, reason).
-- [ ] Job `aspendora-identity:crm-links` (host cron every 10 min + hourly task fallback): find coded visits (user_id crm:% or campaign keyword),
+- [x] bundle.js: utm_source=crm + valid code → user id `crm:<code>` after consent AND a human signal (interaction / 2nd page / 8 s visible).
+- [x] AspendoraIdentity 1.2.0: tables `aspendora_crm_link` (code → CRM details, no email/phone) and `aspendora_crm_visit` (idvisit → code, person|scanner, reason).
+- [x] Job `aspendora-identity:crm-links` (host cron every 10 min + hourly task fallback): find coded visits (user_id crm:% or campaign keyword),
       classify person/scanner (cloud network via rDNS/org, engagement), batch lookup (≤50), write 4 visit custom dimensions
       (CRM company / industry / lead status / owner) on person visits only, invalidate affected report days.
-- [ ] Visitor log + profile: CRM name, company, title, industry, city, status, owner, sequence, CRM link.
-- [ ] Known Visitors: CRM details for crm: identities. Companies: CRM company wins over reverse-IP.
-- [ ] Tests (pure classifier/code parsing) + php -l + isolated staging run with a stubbed lookup; real lookup only with a fake code.
-- [ ] STOP for Lacy's deploy approval (CLAUDE.md §11/§12). Then deploy, docs, Hudu 194, reply to crm.
+- [x] Visitor log + profile: CRM name, company, title, industry, city, status, owner, sequence, CRM link.
+- [x] Known Visitors: CRM details for crm: identities. Companies: CRM company wins over reverse-IP.
+- [x] Tests (pure classifier/code parsing) + php -l + isolated staging run with a stubbed lookup; real lookup only with a fake code.
+- [x] STOP for Lacy's deploy approval (CLAUDE.md §11/§12). Then deploy, docs, Hudu 194, reply to crm.
 
 ### 2026-12-15 ~00:10 CST — Phase 2 built and verified on staging (not deployed)
 - [x] Code on branch `crm-link-clicks` (74d0f39059, d0498d8063 + docs commit). Files: see `docs/crm-link-clicks.md`.
@@ -633,3 +633,21 @@ Rollback: retag the pre-visittype image, delete segments 1 and 2, deactivate "Vi
 - Privacy policy left as is (Lacy, 2026-12-15: an IP is anonymous, since hundreds to thousands of people can share one
   behind a NAT gateway). No website change.
 - Rollback: Administration > Privacy > Anonymize data > tick "Anonymize Visitors' IP addresses" (2 bytes).
+
+### 2026-12-26 ~17:35 CST: health check of the CRM link-click job (read-only on production)
+- Goal: confirm the 10-minute job is healthy, see whether any real person clicked, check Hudu 194.
+- [x] Job: 1,687 runs since 2026-12-15 00:20 CST, matching the schedule; 0 error lines. Web and db containers up 11 days.
+- [x] Clicks since the deploy: 89 coded visits, 20 codes, no confirmed lead click. 88 are tagged scanner, 1 person (6665).
+  - 7097 (2026-12-26 15:57 CST, 9 s, consented, user id crm:chfzmh2hhoj) came from pfs.aspendora.com, our own network, so
+    it is not counted as a lead. It is the first production visit with a crm: user id, so bundle.js identity works.
+  - 6665 (2026-12-15 11:39 CST, 37 s, AWS) is a FALSE person. It was a burst scanner until 2026-12-18 11:40 CST.
+- [x] **Bug found (not fixed), CrmLinks.php:** classifyVisits() only loads visits inside the 3-day window, so as a burst
+      ages out its last visits stop looking like a burst; one with >= 10 s flips to person and the verdict then sticks.
+      Also, writeDimensions() selects coded visits by visit_start but clears stale labels by visit_last_action_time, so
+      a visit straddling the edge loses its "Mail scanner" label.
+      Effect: 1 visit; its lead's CRM details are stored and looked up daily, and it shows in "People only".
+      `--dry-run --days=30` classifies all 192 coded visits as scanner, including 6665.
+- [x] Hudu 194 already covered Phase 2, the person rule, Visit type and full IPs; added this finding.
+- [x] Ticked the stale Phase 2 plan boxes above (work was recorded as done in later entries).
+- Next (needs Lacy's approval to deploy): load extra history for burst detection, use one window rule in
+  writeDimensions(), add a test, deploy, then run `crm-links --days=30` once to repair 6665.
