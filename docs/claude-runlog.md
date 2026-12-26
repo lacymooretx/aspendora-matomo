@@ -666,3 +666,17 @@ Rollback: retag the pre-visittype image, delete segments 1 and 2, deactivate "Vi
 - [x] CRM: the lead behind 6665 was never credited (0 clicks, no task, no note). Its job judges each visit once.
 - [x] Staging removed (containers, volume, network, images, /opt/staging/matomo-burst).
 Rollback: retag the pre-burstfix image as aspendora/matomo:local and recreate matomo-web.
+
+### 2026-12-26 ~17:50 CST: data-centre bots labelled within 10 minutes, unnamed networks by owner (Lacy: "do it")
+- Why: networks were named once a day and 1,361 of 3,103 had no reverse DNS, so their bots stayed in People only.
+- [x] AspendoraCompanies 1.1.0: NetworkOwner (Team Cymru DNS, prefix only), column asn_org, Resolver caps (100 owners / 90 s
+      per run, recently seen networks first); AspendoraIdentity's 10-minute job calls it before labelling.
+- [x] Checks: unit 4/4 + 9/9, php -l, PSR-12 (only Matomo's required Updates_1_1_0 class name). Staging copy: 111 visits newly
+      labelled over 30 days, all under 10 s, none with a user id or conversion; repeat run changed nothing.
+- [x] Prod: backup-pre-netowner-20261226-234838.sql.gz, image aspendora/matomo:pre-netowner-20261226-234838; the staging-tested
+      image was deployed, recreated 17:48:39 CST, answering 17:48:42; `core:update --yes` applied 1.1.0.
+- [x] Backfill: 700 owners, then --days=30 → 114 visits re-tagged. The other old networks drain at 100 per run; visits older
+      than 30 days were not relabelled.
+- Gotcha: plugin updates apply on the first web hit or `core:update`; before that the lookup logs an error and is skipped.
+- [x] Staging removed.
+Rollback: retag the pre-netowner image as aspendora/matomo:local and recreate matomo-web; the extra column is harmless.

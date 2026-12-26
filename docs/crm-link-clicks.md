@@ -68,6 +68,13 @@ DB dump `backup-pre-burstfix-20261226-233145.sql.gz`.
     mail-security vendors…) with under 10 s on site. Longer data-centre visits are kept, because people also
     browse through cloud security proxies;
   - empty: everything else (people).
+- **How a network is recognised** (since 2026-12-26 17:48 CST): the 10-minute job names new networks first (it used to be
+  once a day), by reverse DNS. A network without a name gets its registered owner from Team Cymru's free DNS service
+  (`NetworkOwner`, column `aspendora_ip_org.asn_org`); only the /24 or /48 prefix is sent, never the full IP. Owners that
+  rent servers or run crawlers count as data centres. Cloudflare, Akamai and Fastly (Apple Private Relay), Zscaler and
+  Umbrella (office proxies), M247 and Datacamp (VPNs) and access providers are left out on purpose, so bots using them
+  still show in People only. The owner is not shown in the Companies report.
+- Backfill: `./console aspendora-companies:resolve --owners=700 --max-seconds=60`, then `aspendora-identity:crm-links --days=30`.
 - Sites: env `ASPENDORA_VISIT_TYPE_SITES`, default `1,2`. The job labels the last 3 days each run; the first run
   backfilled 90 days (603 visits; 470 bots + 103 scanners on site 1, 30 bots on site 2).
 - Shared saved segment **"People only (no mail scanners or bots)"** on sites 1 and 2, visible to all users
