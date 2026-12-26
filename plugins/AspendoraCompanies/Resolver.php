@@ -98,14 +98,19 @@ class Resolver
         $this->resolveOwners($ownerCap, $deadline);
     }
 
-    /** Registered owner (ASN name) of networks that got no name above, newest first. */
+    /** Registered owner (ASN name) of networks that got no name above, recently seen networks first. */
     private function resolveOwners(int $cap, float $deadline): void
     {
         $table = Common::prefixTable(AspendoraCompanies::TABLE);
+        $logVisit = Common::prefixTable('log_visit');
         $rows = Db::fetchAll(
             "SELECT prefix FROM `$table`
              WHERE org IS NULL AND asn_org IS NULL AND resolved_at IS NOT NULL
-             ORDER BY first_seen DESC LIMIT " . $cap
+             ORDER BY prefix IN (
+                 SELECT aspendora_org_prefix FROM `$logVisit`
+                 WHERE aspendora_org_prefix IS NOT NULL AND visit_last_action_time > DATE_SUB(NOW(), INTERVAL 7 DAY)
+             ) DESC, first_seen DESC
+             LIMIT " . $cap
         );
         $names = [];
         $found = 0;
