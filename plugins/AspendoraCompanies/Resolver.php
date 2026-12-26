@@ -7,7 +7,7 @@ use Piwik\Db;
 use Piwik\Log\LoggerInterface;
 
 /**
- * Nightly: resolve unresolved network prefixes to organizations.
+ * Every 10 minutes (called by AspendoraIdentity's CRM link job) and nightly: resolve unresolved network prefixes to organizations.
  * IPinfo (if ASPENDORA_IPINFO_TOKEN is set) is preferred; rDNS on <prefix>.1
  * is the free fallback for IPv4. Orgs matching the ISP/hosting keyword list
  * are flagged is_isp and excluded from the Companies report.
@@ -15,6 +15,9 @@ use Piwik\Log\LoggerInterface;
 class Resolver
 {
     private const RESOLVE_CAP = 200;
+    private const OWNER_CAP = 100;
+    /** Stop starting new lookups after this long, so slow DNS cannot make 10-minute runs pile up. */
+    private const MAX_RUN_SECONDS = 90;
 
     /** Residential carriers, mobile networks, and hosting/cloud — not companies visiting. */
     private const ISP_KEYWORDS = [
@@ -39,8 +42,9 @@ class Resolver
         $this->logger = $logger;
     }
 
-    public function run(): void
+    public function run(int $ownerCap = self::OWNER_CAP, int $maxSeconds = self::MAX_RUN_SECONDS): void
     {
+        $deadline = microtime(true) + $maxSeconds;
         $table = Common::prefixTable(AspendoraCompanies::TABLE);
         $logVisit = Common::prefixTable('log_visit');
         // Register newly seen prefixes
@@ -55,6 +59,9 @@ class Resolver
         );
         $resolved = 0;
         foreach ($rows as $r) {
+            if (microtime(true) > $deadline) {
+                break;
+            }
             $prefix = $r['prefix'];
             $ip = strpos($prefix, ':') === false ? $prefix . '.1' : $prefix . '::1';
             $org = null;
@@ -87,6 +94,36 @@ class Resolver
         }
         if ($resolved) {
             $this->logger->info('AspendoraCompanies: resolved {n} prefixes', ['n' => $resolved]);
+        }
+        $this->resolveOwners($ownerCap, $deadline);
+    }
+
+    /** Registered owner (ASN name) of networks that got no name above, newest first. */
+    private function resolveOwners(int $cap, float $deadline): void
+    {
+        $table = Common::prefixTable(AspendoraCompanies::TABLE);
+        $rows = Db::fetchAll(
+            "SELECT prefix FROM `$table`
+             WHERE org IS NULL AND asn_org IS NULL AND resolved_at IS NOT NULL
+             ORDER BY first_seen DESC LIMIT " . $cap
+        );
+        $names = [];
+        $found = 0;
+        $failed = 0;
+        foreach ($rows as $r) {
+            if (microtime(true) > $deadline || $failed >= 5) {
+                break;
+            }
+            $owner = NetworkOwner::lookup($r['prefix'], $names);
+            if ($owner === null) {
+                $failed++;
+                continue;
+            }
+            Db::query("UPDATE `$table` SET asn_org = ? WHERE prefix = ?", [$owner, $r['prefix']]);
+            $found++;
+        }
+        if ($found || $failed) {
+            $this->logger->info('AspendoraCompanies: looked up {n} network owners, {f} without an answer', ['n' => $found, 'f' => $failed]);
         }
     }
 

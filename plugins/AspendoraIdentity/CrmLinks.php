@@ -9,6 +9,9 @@ use Piwik\Container\StaticContainer;
 use Piwik\Date;
 use Piwik\Db;
 use Piwik\Log\LoggerInterface;
+use Piwik\Plugin\Manager;
+use Piwik\Plugins\AspendoraCompanies\NetworkOwner;
+use Piwik\Plugins\AspendoraCompanies\Resolver;
 use Piwik\Plugins\CustomDimensions\API as CustomDimensionsApi;
 use Piwik\Site;
 
@@ -67,6 +70,9 @@ class CrmLinks
     public function run(int $days = 3): array
     {
         $days = max(1, min(400, $days));
+        if (!$this->dryRun) {
+            $this->resolveNetworks();
+        }
         $visits = $this->classifyVisits($days);
         $summary = ['visits' => $visits, 'looked_up' => 0, 'dims_changed' => 0, 'days_invalidated' => 0];
         if ($this->dryRun) {
@@ -89,6 +95,19 @@ class CrmLinks
             'd' => $changed,
         ]);
         return $summary;
+    }
+
+    /** Name newly seen networks first, so today's data-centre visits are labelled in this run, not tomorrow's. */
+    private function resolveNetworks(): void
+    {
+        if (!Manager::getInstance()->isPluginActivated('AspendoraCompanies')) {
+            return;
+        }
+        try {
+            (new Resolver($this->logger))->run();
+        } catch (\Exception $e) {
+            $this->logger->error('AspendoraIdentity CRM links: network lookup failed: {m}', ['m' => $e->getMessage()]);
+        }
     }
 
     /** @return array<int, array<string, mixed>> idvisit => classified visit */
@@ -339,8 +358,9 @@ class CrmLinks
         $orgs = Common::prefixTable('aspendora_ip_org');
         if ($typeSites && $this->tableExists($orgs) && $this->columnExists($logVisit, 'aspendora_org_prefix')) {
             $in = implode(',', array_map('intval', $typeSites));
+            $owner = $this->columnExists($orgs, 'asn_org') ? 'o.asn_org' : 'NULL AS asn_org';
             $bots = Db::fetchAll(
-                "SELECT v.idvisit, v.idsite, v.visit_first_action_time, v.visit_total_time, o.org, o.rdns
+                "SELECT v.idvisit, v.idsite, v.visit_first_action_time, v.visit_total_time, o.org, o.rdns, $owner
                  FROM `$logVisit` v
                  JOIN `$orgs` o ON o.prefix = v.aspendora_org_prefix
                  WHERE v.idsite IN ($in) AND v.visit_last_action_time > ? AND v.visit_total_time < ?",
@@ -351,7 +371,11 @@ class CrmLinks
                 if (isset($want[$id])) {
                     continue; // coded visits are decided above
                 }
-                if (CrmLinkCode::isDataCentreBot(trim(($r['org'] ?? '') . ' ' . ($r['rdns'] ?? '')), (int) $r['visit_total_time'])) {
+                // the query already limits these visits to under MIN_SECONDS
+                if (
+                    CrmLinkCode::isDataCentreBot(trim(($r['org'] ?? '') . ' ' . ($r['rdns'] ?? '')), (int) $r['visit_total_time'])
+                    || NetworkOwner::isDataCentre($r['asn_org'])
+                ) {
                     $want[$id] = ['idsite' => (int) $r['idsite'], 'start' => $r['visit_first_action_time'],
                                   'f' => ['visit_type' => self::VISIT_TYPE_BOT]];
                 }

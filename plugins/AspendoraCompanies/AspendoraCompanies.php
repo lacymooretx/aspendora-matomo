@@ -5,7 +5,7 @@
  * Stored log_visit IPs are anonymized (privacy config), so the OrgPrefix
  * visit dimension captures the /24 (IPv4) or /48 (IPv6) network prefix at
  * tracking time — coarser than a full IP, zero I/O in the tracker path.
- * A nightly task resolves prefixes to organizations and an ISP/hosting
+ * The 10-minute CRM link job (and a nightly task) resolves prefixes to organizations and an ISP/hosting
  * keyword filter separates real companies from residential carriers.
  *
  * Configuration (environment variables, never in git):
@@ -45,6 +45,14 @@ class AspendoraCompanies extends \Piwik\Plugin
             PRIMARY KEY (`prefix`),
             KEY `idx_org` (`is_isp`, `org`)
         ) DEFAULT CHARSET=utf8mb4 COLLATE=$collation");
+        self::addOwnerColumn();
+    }
+
+    /** NULL = not looked up yet, '' = no known owner. */
+    public static function addOwnerColumn(): void
+    {
+        $table = Common::prefixTable(self::TABLE);
+        Db::exec("ALTER TABLE `$table` ADD COLUMN IF NOT EXISTS `asn_org` VARCHAR(190) DEFAULT NULL AFTER `rdns`");
     }
 
     public function uninstall()
