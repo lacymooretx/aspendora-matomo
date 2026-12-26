@@ -31,6 +31,11 @@ class CrmLinkCode
     public const BURST_SECONDS = 600;
     /** A visit that has not qualified yet stays undecided while its last action is this recent. */
     public const PENDING_SECONDS = 1800;
+    /**
+     * Load this much history before the job's window. Without it, a burst that ages out of the window loses its
+     * neighbours, and a leftover visit of MIN_SECONDS or more flips from scanner to person for good.
+     */
+    public const CONTEXT_SECONDS = 86400;
 
     /**
      * Networks that are data centres, not offices or homes. Matched against the resolved org
@@ -127,6 +132,32 @@ class CrmLinkCode
             return [self::PENDING, 'too early'];
         }
         return [self::SCANNER, 'under 10 s'];
+    }
+
+    /**
+     * Verdicts for the visits whose last action is after $windowStart. Older visits in the input get no verdict;
+     * they only count as neighbours for burst detection.
+     *
+     * @param array<int, array{code: string, start: int, last: int, seconds: int}> $visits idvisit => visit (unix times)
+     * @return array<int, array{0: string, 1: string}> idvisit => [quality, reason]
+     */
+    public static function classifyWindow(array $visits, int $windowStart, int $now): array
+    {
+        $byCode = [];
+        foreach ($visits as $id => $v) {
+            $byCode[$v['code']][$id] = $v['start'];
+        }
+        $burst = [];
+        foreach ($byCode as $starts) {
+            $burst += self::burstVisits($starts);
+        }
+        $out = [];
+        foreach ($visits as $id => $v) {
+            if ($v['last'] > $windowStart) {
+                $out[$id] = self::classify($v['seconds'], !empty($burst[$id]), $now - $v['last']);
+            }
+        }
+        return $out;
     }
 
     /**

@@ -99,7 +99,8 @@ class CrmLinks
         $crmVisit = Common::prefixTable(self::VISIT_TABLE);
         $hasOrgs = $this->tableExists($orgs);
         $hasPrefix = $this->columnExists($logVisit, 'aspendora_org_prefix');
-        $since = gmdate('Y-m-d H:i:s', time() - $days * 86400);
+        $now = time();
+        $windowStart = $now - $days * 86400;
 
         $orgSelect = $hasOrgs && $hasPrefix ? 'o.org, o.rdns, o.resolved_at' : 'NULL AS org, NULL AS rdns, NULL AS resolved_at';
         $orgJoin = $hasOrgs && $hasPrefix ? "LEFT JOIN `$orgs` o ON o.prefix = v.aspendora_org_prefix" : '';
@@ -114,24 +115,32 @@ class CrmLinks
              WHERE v.visit_last_action_time > ?
                AND (v.user_id LIKE 'crm:%'
                     OR (v.referer_type = 6 AND v.referer_keyword REGEXP '^[cC][a-zA-Z0-9]{10}$'))",
-            [$since]
+            [gmdate('Y-m-d H:i:s', $windowStart - CrmLinkCode::CONTEXT_SECONDS)]
         );
         if (!$rows) {
             return [];
         }
+        $coded = [];
+        foreach ($rows as $r) {
+            [$code] = CrmLinkCode::codeOfVisit($r['user_id'], $r['referer_keyword'], $r['referer_type']);
+            if ($code !== null) {
+                $coded[(int) $r['idvisit']] = [
+                    'code'    => $code,
+                    'start'   => Date::factory($r['visit_first_action_time'])->getTimestamp(),
+                    'last'    => Date::factory($r['visit_last_action_time'])->getTimestamp(),
+                    'seconds' => (int) $r['visit_total_time'],
+                ];
+            }
+        }
+        $verdicts = CrmLinkCode::classifyWindow($coded, $windowStart, $now);
+        // visits before the window were only needed as burst neighbours
+        $rows = array_filter($rows, fn($r) => isset($verdicts[(int) $r['idvisit']]));
         $pageViews = $this->pageViews(array_column($rows, 'idvisit'));
 
-        $byCode = [];
         $visits = [];
-        $now = time();
         foreach ($rows as $r) {
             [$code, $source] = CrmLinkCode::codeOfVisit($r['user_id'], $r['referer_keyword'], $r['referer_type']);
-            if ($code === null) {
-                continue;
-            }
             $id = (int) $r['idvisit'];
-            $start = Date::factory($r['visit_first_action_time'])->getTimestamp();
-            $byCode[$code][$id] = $start;
             $visits[$id] = [
                 'idvisit'     => $id,
                 'idsite'      => (int) $r['idsite'],
@@ -140,18 +149,12 @@ class CrmLinks
                 'visit_start' => $r['visit_first_action_time'],
                 'seconds'     => (int) $r['visit_total_time'],
                 'pages'       => $pageViews[$id] ?? 0,
-                'since_last'  => $now - Date::factory($r['visit_last_action_time'])->getTimestamp(),
+                'since_last'  => $now - $coded[$id]['last'],
                 'network'     => $this->networkLabel($r),
+                'quality'     => $verdicts[$id][0],
+                'reason'      => $verdicts[$id][1],
             ];
         }
-        $burst = [];
-        foreach ($byCode as $starts) {
-            $burst += CrmLinkCode::burstVisits($starts);
-        }
-        foreach ($visits as $id => &$v) {
-            [$v['quality'], $v['reason']] = CrmLinkCode::classify($v['seconds'], !empty($burst[$id]), $v['since_last']);
-        }
-        unset($v);
         return $visits;
     }
 
@@ -307,6 +310,9 @@ class CrmLinks
         $link = Common::prefixTable(self::LINK_TABLE);
         $logVisit = Common::prefixTable('log_visit');
         $since = gmdate('Y-m-d H:i:s', time() - $days * 86400);
+        // Coded visits are picked by start time, the stale check below by last action. The extra day keeps a visit
+        // that straddles the window edge in $want, so its label is not cleared as stale.
+        $codedSince = gmdate('Y-m-d H:i:s', time() - $days * 86400 - CrmLinkCode::CONTEXT_SECONDS);
 
         /** @var array<int, array{idsite: int, start: string, f: array<string, ?string>}> $want */
         $want = [];
@@ -316,7 +322,7 @@ class CrmLinks
                     l.found, l.company, l.industry, l.status, l.owner
              FROM `$visit` cv LEFT JOIN `$link` l ON l.code = cv.code
              WHERE cv.visit_start > ?",
-            [$since]
+            [$codedSince]
         );
         foreach ($rows as $r) {
             $isPerson = $r['quality'] === CrmLinkCode::PERSON && (int) $r['found'] === 1;
@@ -407,9 +413,9 @@ class CrmLinks
         Db::query(
             "UPDATE `$visit` cv JOIN `$link` l ON l.code = cv.code SET cv.dims_written = (cv.quality = ? AND l.found = 1)
              WHERE cv.visit_start > ?",
-            [CrmLinkCode::PERSON, $since]
+            [CrmLinkCode::PERSON, $codedSince]
         );
-        Db::query("UPDATE `$visit` SET dims_written = 0 WHERE visit_start > ? AND quality <> ?", [$since, CrmLinkCode::PERSON]);
+        Db::query("UPDATE `$visit` SET dims_written = 0 WHERE visit_start > ? AND quality <> ?", [$codedSince, CrmLinkCode::PERSON]);
 
         $invalidated = 0;
         if ($dates) {

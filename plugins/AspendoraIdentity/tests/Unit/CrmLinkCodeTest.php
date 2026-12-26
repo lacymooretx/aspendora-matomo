@@ -69,6 +69,24 @@ class CrmLinkCodeTest extends TestCase
         $this->assertSame([], CrmLinkCode::burstVisits([1 => $t, 2 => $t + 700, 3 => $t + 1400, 4 => $t + 2100]));
     }
 
+    /** Production visit 6665 (2026-12-15): 37 s inside a burst, seen as the burst crossed the window edge. */
+    public function testBurstStaysABurstWhenItAgesOutOfTheWindow(): void
+    {
+        $t = 1_800_000_000;
+        $visits = [
+            1 => ['code' => 'cabcde12345', 'start' => $t - 60, 'last' => $t - 60, 'seconds' => 0],
+            2 => ['code' => 'cabcde12345', 'start' => $t - 50, 'last' => $t - 50, 'seconds' => 0],
+            3 => ['code' => 'cabcde12345', 'start' => $t - 40, 'last' => $t - 40, 'seconds' => 0],
+            4 => ['code' => 'cabcde12345', 'start' => $t - 30, 'last' => $t + 7, 'seconds' => 37],
+            5 => ['code' => 'czzzzz99999', 'start' => $t - 30, 'last' => $t + 7, 'seconds' => 37],
+        ];
+        // only 4 and 5 are still in the window; 1-3 count as neighbours of 4 but not of 5 (another code)
+        $this->assertSame(
+            [4 => [CrmLinkCode::SCANNER, 'burst'], 5 => [CrmLinkCode::PERSON, 'time on site']],
+            CrmLinkCode::classifyWindow($visits, $t, $t + 259200)
+        );
+    }
+
     /** Production on 2026-12-14, as Lacy reviewed it: none of the coded visits was a person. */
     public function testMatchesCrmVerdictsOnProductionShapes(): void
     {
